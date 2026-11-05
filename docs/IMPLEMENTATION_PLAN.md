@@ -440,14 +440,16 @@ on each processed frame at time now:
     elif first_seen is not None and now - last_seen > 2s:
         first_seen = None                      # streak broken
 
-    if not occupied and first_seen and now - first_seen >= occupied_confirm_s:
-        occupied = True
+    if not occupied and first_seen and last_seen - first_seen >= occupied_confirm_s:
+        occupied = True                        # last_seen, not now (see note below)
     if occupied and now - last_seen >= vacant_off_s:
         occupied = False
         first_seen = None
 ```
 
 Camera down → don't call this at all (state frozen).
+
+> **Fix (P5.5):** an earlier version used `now - first_seen`. That let a person seen for 1.5 s and then gone confirm the zone at t = 3 s (the 2 s gap tolerance hadn't expired yet). PRD §8.2 requires people to be seen *continuously* for `occupied_confirm_s`, so the check uses `last_seen`.
 
 ### A.3 Automation rules (`automation.py`)
 

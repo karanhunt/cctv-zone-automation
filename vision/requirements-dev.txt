@@ -1,0 +1,2 @@
+# Enough to run the pure-logic unit tests (no OpenCV / YOLO needed).
+pytest>=8.0
