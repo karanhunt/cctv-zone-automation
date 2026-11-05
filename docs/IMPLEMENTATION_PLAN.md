@@ -70,7 +70,8 @@ cctv-zone-automation/
 
 ## Phase 0 — Setup & freeze
 
-### [ ] P0.1 Create the repository
+### [~] P0.1 Create the repository
+> _Status 2026-11-05:_ Repo created and pushed (private: github.com/karanhunt/cctv-zone-automation). **Left:** add the other 3 team members as collaborators.
 - Create the folder layout above, `README.md`, `.gitignore` (ignore `.env`, `secrets.h`, `local.properties`, `*.pt` model files; `zones.json` **is** committed).
 - Push to GitHub; add all 4 team members.
 
@@ -114,14 +115,16 @@ cctv-zone-automation/
 
 ## Phase 1 — Database
 
-### [ ] P1.1 Create the tables
+### [~] P1.1 Create the tables
+> _Status 2026-11-05:_ Migrations written (`0001_init.sql` … `0004_realtime.sql`) and verified against PGlite (`supabase/tests/db`, 26 checks). **Left:** `supabase db push` to the real project (needs P0.4).
 - Write `supabase/migrations/0001_init.sql` with all tables in PRD §11.
 - Add check constraints: `channel between 1 and 8`, `key in ('A','B','C','D')`, `kind` values, settings validation (PRD §8.5).
 - Defaults from PRD §8.5 on `room_settings`.
 
 **Done when:** `supabase db push` succeeds and all 8 tables appear in the dashboard.
 
-### [ ] P1.2 Security (RLS)
+### [~] P1.2 Security (RLS)
+> _Status 2026-11-05:_ RLS + column grants written and checked in PGlite (member read/update `remote_on`, no `actual_on`, no other room, no `key_hash`). **Left:** repeat with a real test user.
 - Enable RLS on every table.
 - Policy: a user can `select` rows whose `room_id` is in their `room_members` rows.
 - Column grants: `authenticated` may `update` only `relays.remote_on` and the settings columns of `room_settings`. No insert/delete for app users.
@@ -129,20 +132,23 @@ cctv-zone-automation/
 
 **Done when:** with a test user you can read your room and update `remote_on`, but cannot update `actual_on`, cannot read another room, and cannot read `key_hash`.
 
-### [ ] P1.3 Triggers
+### [~] P1.3 Triggers
+> _Status 2026-11-05:_ Triggers written and checked in PGlite. **Left:** confirm in the real SQL editor.
 - **Automation-off copy** (PRD K8): when `room_settings.automation_enabled` changes true → false, set `remote_on = auto_on` for all relays of that room.
 - **Event logs**: trigger on `relays.remote_on` change → `event_logs` (`source='app'`, `user_id=auth.uid()`); trigger on `room_settings` change → `automation_toggled` / `settings_changed`.
 
 **Done when:** toggling automation off in the SQL editor copies the values and writes an event row.
 
-### [ ] P1.4 Seed data
+### [~] P1.4 Seed data
+> _Status 2026-11-05:_ `seed.sql` + `scripts/gen_device_key.py` written. Devices are seeded with an `unset:` hash and can't authenticate until a key is set. **Left:** run on the project, set keys, add the test user.
 - `supabase/seed.sql`: 1 room, its settings row, 4 zones, 8 relays (names + `kind` + `zone_key` per PRD §7), 2 devices (`esp32`, `vision`).
 - Device keys: generate 2 random 32-char keys locally; store only `encode(digest(key,'sha256'),'hex')` in `key_hash`. Keys go in the password manager.
 - Create one test user in Auth and add to `room_members`.
 
 **Done when:** the room, 4 zones, 8 relays and 2 devices exist and the test user is a member.
 
-### [ ] P1.5 Enable Realtime
+### [~] P1.5 Enable Realtime
+> _Status 2026-11-05:_ `0004_realtime.sql` written. **Left:** check in the Realtime inspector.
 - Add `relays`, `zones`, `room_settings` to the `supabase_realtime` publication.
 
 **Done when:** changing a relay row in the SQL editor shows up in the Realtime inspector.
@@ -151,13 +157,15 @@ cctv-zone-automation/
 
 ## Phase 2 — Edge Functions
 
-### [ ] P2.1 Shared device authentication
+### [~] P2.1 Shared device authentication
+> _Status 2026-11-05:_ `_shared/device_auth.ts` written; type-checks with `deno check`. `last_seen_at` is written by each function together with `last_report` (one update). **Left:** deploy + wrong-key check.
 - `functions/_shared/device_auth.ts`: read `x-device-key`, SHA-256 it, look up `devices` with the service-role client, check `kind`, update `last_seen_at`. Return the device (with `room_id`) or a `401`.
 - Set `verify_jwt = false` for both functions in `config.toml`.
 
 **Done when:** a request with a wrong key gets `401 {"error":{"code":"INVALID_DEVICE_KEY",...}}`.
 
-### [ ] P2.2 `esp32-sync`
+### [~] P2.2 `esp32-sync`
+> _Status 2026-11-05:_ Written; logic unit-tested. **Left:** deploy + curl/smoke test.
 Logic (see Appendix A.1):
 1. Authenticate (`kind = esp32`); validate body (8 booleans in `manual` and `actual`, numbers or null for sensors).
 2. Save the body to `devices.last_report`.
@@ -167,7 +175,8 @@ Logic (see Appendix A.1):
 
 **Done when:** a curl call returns the correct `target`; changing `remote_on` with automation off changes `target` on the next call.
 
-### [ ] P2.3 `vision-sync`
+### [~] P2.3 `vision-sync`
+> _Status 2026-11-05:_ Written; logic unit-tested. **Left:** deploy + smoke test.
 1. Authenticate (`kind = vision`); validate body.
 2. Save `camera_ok` and `fps` to `devices.last_report`.
 3. If `camera_ok`: upsert the 4 `zones` rows (only if changed) and update `relays.auto_on` (only if changed).
@@ -175,7 +184,8 @@ Logic (see Appendix A.1):
 
 **Done when:** a curl call updates the zones and `auto_on` in the dashboard and returns settings + sensors.
 
-### [ ] P2.4 Test scripts
+### [~] P2.4 Test scripts
+> _Status 2026-11-05:_ `supabase/tests/logic_test.ts` (13 tests, `deno test` or `node --test`) and `supabase/tests/smoke_test.py` (Python instead of `.sh`, because the team is on Windows). **Left:** run the smoke test against the deployed functions.
 - `supabase/tests/esp32-sync.sh` and `vision-sync.sh` (curl with example bodies from PRD §12).
 - Unit-test the `target` function: `automation ? auto : remote`.
 
@@ -280,14 +290,16 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 **Done when:** `zones.json` for the real room is committed and the overlay matches the seating areas.
 
-### [ ] P5.4 Zone mapping — `zones.py`
+### [~] P5.4 Zone mapping — `zones.py`
+> _Status 2026-11-05:_ `zones.py` + tests pass (pure-Python point-in-polygon, edge-inclusive, first zone wins — no OpenCV needed for tests). **Left:** debug-window check with real people (needs P5.2).
 - Person point = bottom-centre: `((x1+x2)/2 / w, y2 / h)`.
 - Point-in-polygon (`cv2.pointPolygonTest`) → count per zone. Points outside all zones are ignored.
 - Unit tests: points inside each zone, on a boundary, outside all.
 
 **Done when:** tests pass and the debug window shows correct per-zone counts with people in different zones.
 
-### [ ] P5.5 Occupancy stabilisation — `occupancy.py`
+### [~] P5.5 Occupancy stabilisation — `occupancy.py`
+> _Status 2026-11-05:_ `occupancy.py` + tests pass (Appendix A.2 bug fixed, see note there). **Left:** see T08 in the debug window.
 - Implement Appendix A.2 (confirm time + vacancy time). Times come from settings.
 - Unit tests with a fake clock: brief appearance doesn't occupy; 3 s presence occupies; a 5 s gap doesn't vacate; `vacant_off_s` of absence vacates.
 
@@ -302,7 +314,8 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ## Phase 6 — Automation engine (Python)
 
-### [ ] P6.1 Rules — `automation.py`
+### [x] P6.1 Rules — `automation.py`
+> _Status 2026-11-05:_ `automation.py`; 34 rule tests pass incl. T15.
 - Pure function: `decide(zones, sensors, settings, previous_auto) -> auto[8]` implementing PRD §8.3–8.4 (Appendix A.3), including hysteresis and missing-sensor fallbacks. Sensors with `age_s > 120` count as missing.
 - Unit tests for every row of the rules, plus T15 (hovering temperature doesn't chatter).
 
@@ -310,6 +323,8 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ### [ ] P6.2 Wire it into `main.py`
 - Loop: frame → detect → zones → occupancy → `decide` → `vision-sync`. When `camera_ok` is false, don't send zones/`auto` (freeze).
+
+> **Note for this stage:** at worker start every zone is vacant, so the first upload would write `auto_on = false` before anyone is confirmed. Hold the first `zones`/`auto` upload for a short warm-up (≥ `occupied_confirm_s` + 2 s of camera frames) so a restart never switches appliances off on people (rule 5).
 
 **Done when (full auto loop):** with automation on, sitting in zone A turns on Fan 1 / Light 1 (if warm / dark) within 10 s; leaving turns them off after `vacant_off_s` (T06, T07, T09).
 

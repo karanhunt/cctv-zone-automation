@@ -41,18 +41,26 @@ docs/        PRD, implementation plan, wiring, testing results
 > Keep this section in sync with reality. Commands marked _(planned)_ don't work yet.
 
 ```bash
-# Supabase (planned, P0.4+)
+# Supabase — offline tests (work now)
+cd supabase/tests/db && npm install && npm test    # migrations + RLS/triggers in PGlite
+node --test supabase/tests/logic_test.ts           # Edge Function logic (or: deno test supabase/tests/)
+deno check supabase/functions/*/index.ts           # type-check (npx deno … if Deno isn't installed)
+
+# Supabase — project (needs P0.4: CLI + linked project)
 supabase link --project-ref <ref>
 supabase db push                                   # apply migrations
 supabase functions deploy esp32-sync --no-verify-jwt
 supabase functions deploy vision-sync --no-verify-jwt
+python scripts/gen_device_key.py esp32             # prints key + UPDATE for key_hash (also: vision)
+python supabase/tests/smoke_test.py                # needs SUPABASE_URL, ESP32_DEVICE_KEY, VISION_DEVICE_KEY
 
-# Vision worker (planned, P5)
+# Vision worker
 cd vision && python -m venv .venv && .venv\Scripts\activate
-pip install -r requirements.txt
-python calibrate.py                                # draw zones → zones.json
-python main.py --debug                             # run with preview window
+pip install -r requirements-dev.txt                # enough for pytest (works now)
 pytest
+pip install -r requirements.txt                    # full worker (OpenCV, YOLO)
+python calibrate.py                                # (planned, P5.3) draw zones → zones.json
+python main.py --debug                             # (planned, P6.2) run with preview window
 
 # Firmware (planned, P3.1)
 cd firmware && pio run -t upload && pio device monitor
@@ -127,5 +135,7 @@ Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the 
 
 ## Status
 
-- Current phase: **Phase 0 — Setup & freeze** (nothing built yet).
-- Open questions: camera RTSP URL (P0.3), relay trigger level (P0.2) — see PRD §17.
+- Repo: github.com/karanhunt/cctv-zone-automation (private).
+- Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), vision pure logic (P5.4, P5.5, P6.1). See stage notes in the plan.
+- Blocked on people/hardware: Supabase project (P0.4) to deploy Phases 1–2; camera RTSP URL (P0.3); relay trigger level (P0.2) — see PRD §17.
+- Next code that needs no hardware: P5.6 `cloud.py`, P5.1 `camera.py` / P5.2 `detector.py` / P5.3 `calibrate.py`, P3.1 firmware skeleton, P3.3 Android project.

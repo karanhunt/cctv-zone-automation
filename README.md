@@ -27,8 +27,8 @@ CCTV ──RTSP──▶ vision/ (Python on PC) ──vision-sync──▶ Supab
 
 | Folder | What | Status |
 |---|---|---|
-| `supabase/` | Database migrations, seed data, Edge Functions (`esp32-sync`, `vision-sync`) | in progress |
-| `vision/` | Python worker: camera, detector, zones, occupancy, automation, cloud | in progress |
+| `supabase/` | Database migrations, seed data, Edge Functions (`esp32-sync`, `vision-sync`) | written + tested offline; not deployed |
+| `vision/` | Python worker: camera, detector, zones, occupancy, automation, cloud | pure logic done (zones, occupancy, automation) |
 | `firmware/` | PlatformIO ESP32 project: relays, switches, sensors, cloud sync | planned (P3.1) |
 | `android/` | Kotlin + Jetpack Compose app | planned (P3.3) |
 | `docs/` | PRD, plan, wiring, test results | — |
@@ -54,6 +54,7 @@ python -m venv .venv
 .venv\Scripts\activate
 pip install -r requirements.txt
 copy .env.example .env      # then fill in RTSP_URL, SUPABASE_URL, VISION_DEVICE_KEY
+pip install -r requirements-dev.txt   # enough for the unit tests
 pytest
 ```
 
