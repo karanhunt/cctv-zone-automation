@@ -1,0 +1,131 @@
+# CLAUDE.md — CCTV Zone Automation
+
+Guidance for Claude Code (and humans) working in this repository.
+
+## What we are building
+
+An existing classroom CCTV camera is used to detect **which of 4 zones (A–D) people are sitting in**. Each zone has one fan and one light. A Python worker on a local PC runs YOLO person detection and decides which appliances should be on. An **ESP32** with an 8-channel relay board switches them. Wall switches still work. An **Android app** shows status and allows remote control. **Supabase** is the shared backend.
+
+Scope: one room, one camera, 4 fans + 4 lights. Academic major project — keep it simple.
+
+**Read before non-trivial work:**
+
+- [docs/PRD.md](docs/PRD.md) — requirements (FR-*), control logic, data model, API contract, acceptance tests T01–T18.
+- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — phases and stages (P0.1 … P9.4) with "Done when" checks and pseudocode (Appendix A).
+
+## Architecture in one picture
+
+```
+CCTV ──RTSP──▶ vision/ (Python on PC) ──vision-sync──▶ Supabase ◀──esp32-sync── firmware/ (ESP32) ──▶ 8 relays
+                                                          ▲
+                                                 android/ (supabase-kt + RLS + Realtime)
+```
+
+Each relay row has `remote_on` (app), `auto_on` (Python), `manual_on` (wall switch), `actual_on` (ESP32 report).
+`target = automation_enabled ? auto_on : remote_on` (computed in `esp32-sync`), and the ESP32 sets **`relay = manual_on OR target`**.
+
+Zone mapping (fixed): A → relays 1 (fan) + 5 (light), B → 2 + 6, C → 3 + 7, D → 4 + 8.
+
+## Repository layout
+
+```
+supabase/    migrations, seed.sql, Edge Functions (esp32-sync, vision-sync, _shared)
+vision/      Python worker: camera, detector, zones, occupancy, automation, cloud, calibrate
+firmware/    PlatformIO ESP32 project: relays, switches, sensors, cloud
+android/     Kotlin + Jetpack Compose app (MVVM: ui → ViewModel → data repository)
+docs/        PRD, implementation plan, wiring, testing results
+```
+
+## Commands
+
+> Keep this section in sync with reality. Commands marked _(planned)_ don't work yet.
+
+```bash
+# Supabase (planned, P0.4+)
+supabase link --project-ref <ref>
+supabase db push                                   # apply migrations
+supabase functions deploy esp32-sync --no-verify-jwt
+supabase functions deploy vision-sync --no-verify-jwt
+
+# Vision worker (planned, P5)
+cd vision && python -m venv .venv && .venv\Scripts\activate
+pip install -r requirements.txt
+python calibrate.py                                # draw zones → zones.json
+python main.py --debug                             # run with preview window
+pytest
+
+# Firmware (planned, P3.1)
+cd firmware && pio run -t upload && pio device monitor
+pio test -e native                                 # pure-logic tests
+
+# Android (planned, P3.3)
+cd android && ./gradlew assembleDebug
+```
+
+Platform is Windows. Scripts should work in PowerShell or be written in Python.
+
+## Rules that must never be broken
+
+1. **Only the ESP32 touches relays.** Everything else writes *desired* state to Supabase.
+2. **Wall switch ON always wins** and must work with no Wi-Fi (checked every loop, not only after a sync).
+3. **State, not commands.** Never send "toggle". Re-sending the same state must never re-click a relay; only write a pin when its value changes.
+4. **Requested ≠ actual.** `actual_on` is written only from the ESP32's report. The app shows both.
+5. **Missing data is not an empty room.** Camera, worker, sensor or network failure → hold the last state and show a warning. Never switch off because data is missing.
+6. **Turning automation off changes nothing physically** (`auto_on` is copied into `remote_on`).
+7. **Safe boot.** Relays OFF at power-up (set pin level before `pinMode`; most modules are active-LOW).
+8. **Video never leaves the PC.** Only zone counts are uploaded. Don't save frames by default.
+9. **Secrets.** The service-role key lives only in Edge Function secrets. ESP32 and PC use their own device keys (only SHA-256 hash in DB). App uses the anon key + user login. RLS on every table. Never commit `.env`, `secrets.h`, `local.properties`.
+10. **Mains safety.** Develop with LED/low-voltage loads. Mains wiring only in P8.3 by/with a qualified electrician.
+
+If a task conflicts with one of these, stop and flag it instead of working around it.
+
+## Keep it simple (v1 scope)
+
+Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the ESP32, a custom backend server, extra rooms/cameras, video upload, custom model training, object-tracking libraries, roles/permissions beyond room membership, iOS/web apps, dimming/fan speed. Prefer the smallest change that meets the stage's "Done when".
+
+## Conventions
+
+**Python (`vision/`)**
+- Python 3.11+, small flat modules, type hints. Pure logic (`zones.py`, `occupancy.py`, `automation.py`) has no I/O and takes `now` as a parameter so it can be tested with a fake clock.
+- Camera reading runs in a thread that keeps only the latest frame.
+- Network errors are logged and retried next tick; the main loop never crashes on them.
+- Config via `.env` (`RTSP_URL`, `SUPABASE_URL`, `VISION_DEVICE_KEY`). Never log the RTSP URL or keys.
+
+**Edge Functions (`supabase/functions/`)**
+- TypeScript (Deno). Auth via `x-device-key` header using `_shared/device_auth.ts`.
+- Validate bodies strictly; errors as `{ "error": { "code": "UPPER_SNAKE", "message": "..." } }`.
+- Only write rows that actually changed (keeps Realtime quiet and logs meaningful).
+- JSON keys are `snake_case` and match PRD §12 exactly.
+
+**Database**
+- Schema changes only through new files in `supabase/migrations/`; never edit an applied migration.
+- Keep check constraints (channels 1–8, zones A–D, setting ranges) — they are part of correctness.
+
+**Firmware (`firmware/`)**
+- Arduino framework on PlatformIO. Pins and intervals in `include/config.h`; credentials in `include/secrets.h` (gitignored, copy from `secrets.example.h`).
+- No `delay()` in the main loop — use `millis()` timers so switches stay responsive.
+- HTTPS with certificate validation (root CA in firmware). Sensor failure → send `null`.
+
+**Android (`android/`)**
+- Kotlin, Jetpack Compose, Material 3, MVVM. Supabase via supabase-kt (auth, postgrest, realtime).
+- Supabase URL + anon key from `local.properties` → `BuildConfig`.
+- Show times in `Asia/Kolkata`. Every screen has loading, empty and offline states.
+
+## Testing
+
+- Unit-test pure logic: zone mapping, occupancy, automation rules, `target`, relay priority.
+- Name tests after acceptance IDs when they cover one, e.g. `test_T15_hovering_temperature_does_not_chatter`.
+- Hardware and end-to-end tests (T03–T18) are recorded in `docs/testing/` with date and observations — they can't be faked with unit tests.
+
+## Working on stages
+
+1. Find the stage in `docs/IMPLEMENTATION_PLAN.md` and read the PRD sections it uses.
+2. Mark it `[~]` when starting and `[x]` only when its "Done when" is actually true (`[-]` + reason if skipped).
+3. Keep changes inside the stage; note follow-ups instead of expanding scope.
+4. Commit messages start with the stage: `P5.4: map people to zones`.
+5. Update this file's **Commands** section when scripts change.
+
+## Status
+
+- Current phase: **Phase 0 — Setup & freeze** (nothing built yet).
+- Open questions: camera RTSP URL (P0.3), relay trigger level (P0.2) — see PRD §17.

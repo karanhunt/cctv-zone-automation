@@ -1,0 +1,488 @@
+# Implementation Plan — CCTV Zone Automation
+
+Read [PRD.md](PRD.md) first. This plan splits the work into **10 phases** of small stages. Every stage has a **Done when** check — a stage is only done when that check is true.
+
+**Stage markers:** `[ ]` not started · `[~]` in progress · `[x]` done · `[-]` skipped (write the reason)
+
+---
+
+## Ground rules
+
+1. **Build one thin slice first.** Get *one relay* working end-to-end (app → Supabase → ESP32 → relay → app) before building all 8 or touching the camera (Phase 3).
+2. **Agree the contract first.** The database (PRD §11) and API JSON (PRD §12) are frozen in Phases 1–2. Change them only by updating the PRD.
+3. **No mains until Phase 8.** Use LEDs / low-voltage loads on the relays until then.
+4. **Pure logic gets unit tests**: zone mapping, occupancy, automation rules, `target` calculation, relay priority.
+
+## Phase overview
+
+| Phase | Name | Main output | Owner |
+|---|---|---|---|
+| 0 | Setup & freeze | Repo, hardware list, camera RTSP URL, Supabase project | All |
+| 1 | Database | Tables, security, seed data | Backend |
+| 2 | Edge Functions | `esp32-sync`, `vision-sync` | Backend |
+| 3 | **First slice** | One relay controlled from the app | Firmware + Android |
+| 4 | ESP32 complete | 8 relays, switches, 3 sensors, offline mode | Firmware |
+| 5 | Vision | Camera → YOLO → zones → stable occupancy | Python |
+| 6 | Automation | Rules on the PC, full auto loop | Python |
+| 7 | Android complete | All screens | Android |
+| 8 | Reliability, security, install | Failure tests pass, mains install | All |
+| 9 | Evaluation & demo | Accuracy, timing, energy numbers, final docs | All |
+
+**Parallel work:** after Phase 3, Phases 4 (firmware), 5–6 (Python) and 7 (Android) can run at the same time.
+
+## Repository layout
+
+```
+cctv-zone-automation/
+├── CLAUDE.md
+├── README.md
+├── docs/
+│   ├── PRD.md
+│   ├── IMPLEMENTATION_PLAN.md
+│   ├── wiring.md               (pin map, wiring photos)
+│   └── testing/                (test sheets + results)
+├── supabase/
+│   ├── config.toml
+│   ├── migrations/0001_init.sql
+│   ├── seed.sql
+│   ├── functions/
+│   │   ├── _shared/device_auth.ts
+│   │   ├── esp32-sync/index.ts
+│   │   └── vision-sync/index.ts
+│   └── tests/                  (curl scripts / deno tests)
+├── vision/                     (Python worker, runs on the PC)
+│   ├── main.py
+│   ├── camera.py  detector.py  zones.py  occupancy.py  automation.py  cloud.py
+│   ├── calibrate.py
+│   ├── zones.json              (created by calibrate.py)
+│   ├── .env.example
+│   ├── requirements.txt
+│   └── tests/
+├── firmware/                   (PlatformIO, ESP32)
+│   ├── platformio.ini
+│   ├── include/config.h  include/secrets.example.h
+│   ├── src/main.cpp  relays.cpp  switches.cpp  sensors.cpp  cloud.cpp
+│   └── test/
+└── android/                    (Android Studio project, Kotlin + Compose)
+```
+
+---
+
+## Phase 0 — Setup & freeze
+
+### [ ] P0.1 Create the repository
+- Create the folder layout above, `README.md`, `.gitignore` (ignore `.env`, `secrets.h`, `local.properties`, `*.pt` model files; `zones.json` **is** committed).
+- Push to GitHub; add all 4 team members.
+
+**Done when:** everyone can clone the repo and sees the layout.
+
+### [ ] P0.2 Freeze the hardware
+- Buy / collect the items in PRD §4.
+- Confirm the relay module's trigger level (most are **active-LOW**: pin LOW = relay ON).
+- Write `docs/wiring.md` with the pin map below (adjust if your board differs):
+
+| Function | ESP32 GPIO | Notes |
+|---|---|---|
+| Relays 1–8 | 18, 19, 21, 22, 23, 25, 26, 27 | outputs |
+| MH-Z19B | RX 16, TX 17 | UART2, 5 V supply |
+| DS18B20 | 4 | 4.7 kΩ pull-up to 3.3 V |
+| LDR | 36 | ADC1 only (ADC2 doesn't work with Wi-Fi) |
+| Switches 1–4 | 13, 14, 32, 33 | internal pull-up, switch to GND |
+| Switches 5–7 | 34, 35, 39 | input-only pins, **external 10 kΩ pull-up** |
+| Switch 8 | 5 | internal pull-up |
+| Status LED | 2 | on-board LED |
+
+> If pins run short, move the 8 switches to a PCF8574 I²C expander — note it in `wiring.md`.
+
+**Done when:** all parts are on the bench and `wiring.md` is committed.
+
+### [ ] P0.3 Find the CCTV stream
+- Note camera + DVR/NVR model, IP, username.
+- Find the RTSP URL (check the DVR manual; common pattern `rtsp://user:pass@IP:554/...`). Prefer the **substream** (lower resolution).
+- Open it in VLC from the PC.
+
+**Done when:** the PC plays the live substream in VLC and the URL is saved (in a password manager, not the repo).
+
+### [ ] P0.4 Create the Supabase project
+- Create the project (region closest to India, e.g. Mumbai).
+- Install Supabase CLI; `supabase init` in the repo; `supabase link`.
+- Store the project URL, anon key and service-role key in a team password manager.
+
+**Done when:** `supabase status` / `supabase link` works from the repo.
+
+---
+
+## Phase 1 — Database
+
+### [ ] P1.1 Create the tables
+- Write `supabase/migrations/0001_init.sql` with all tables in PRD §11.
+- Add check constraints: `channel between 1 and 8`, `key in ('A','B','C','D')`, `kind` values, settings validation (PRD §8.5).
+- Defaults from PRD §8.5 on `room_settings`.
+
+**Done when:** `supabase db push` succeeds and all 8 tables appear in the dashboard.
+
+### [ ] P1.2 Security (RLS)
+- Enable RLS on every table.
+- Policy: a user can `select` rows whose `room_id` is in their `room_members` rows.
+- Column grants: `authenticated` may `update` only `relays.remote_on` and the settings columns of `room_settings`. No insert/delete for app users.
+- `devices.key_hash` is never selectable by users (use a view or column grant without `key_hash`).
+
+**Done when:** with a test user you can read your room and update `remote_on`, but cannot update `actual_on`, cannot read another room, and cannot read `key_hash`.
+
+### [ ] P1.3 Triggers
+- **Automation-off copy** (PRD K8): when `room_settings.automation_enabled` changes true → false, set `remote_on = auto_on` for all relays of that room.
+- **Event logs**: trigger on `relays.remote_on` change → `event_logs` (`source='app'`, `user_id=auth.uid()`); trigger on `room_settings` change → `automation_toggled` / `settings_changed`.
+
+**Done when:** toggling automation off in the SQL editor copies the values and writes an event row.
+
+### [ ] P1.4 Seed data
+- `supabase/seed.sql`: 1 room, its settings row, 4 zones, 8 relays (names + `kind` + `zone_key` per PRD §7), 2 devices (`esp32`, `vision`).
+- Device keys: generate 2 random 32-char keys locally; store only `encode(digest(key,'sha256'),'hex')` in `key_hash`. Keys go in the password manager.
+- Create one test user in Auth and add to `room_members`.
+
+**Done when:** the room, 4 zones, 8 relays and 2 devices exist and the test user is a member.
+
+### [ ] P1.5 Enable Realtime
+- Add `relays`, `zones`, `room_settings` to the `supabase_realtime` publication.
+
+**Done when:** changing a relay row in the SQL editor shows up in the Realtime inspector.
+
+---
+
+## Phase 2 — Edge Functions
+
+### [ ] P2.1 Shared device authentication
+- `functions/_shared/device_auth.ts`: read `x-device-key`, SHA-256 it, look up `devices` with the service-role client, check `kind`, update `last_seen_at`. Return the device (with `room_id`) or a `401`.
+- Set `verify_jwt = false` for both functions in `config.toml`.
+
+**Done when:** a request with a wrong key gets `401 {"error":{"code":"INVALID_DEVICE_KEY",...}}`.
+
+### [ ] P2.2 `esp32-sync`
+Logic (see Appendix A.1):
+1. Authenticate (`kind = esp32`); validate body (8 booleans in `manual` and `actual`, numbers or null for sensors).
+2. Save the body to `devices.last_report`.
+3. For each channel where `manual_on` or `actual_on` changed → update the row; if `actual_on` changed, write an `event_logs` row with the source.
+4. If the last `sensor_readings` row is older than 60 s → insert a new row.
+5. Return `automation_enabled` and `target[8]`.
+
+**Done when:** a curl call returns the correct `target`; changing `remote_on` with automation off changes `target` on the next call.
+
+### [ ] P2.3 `vision-sync`
+1. Authenticate (`kind = vision`); validate body.
+2. Save `camera_ok` and `fps` to `devices.last_report`.
+3. If `camera_ok`: upsert the 4 `zones` rows (only if changed) and update `relays.auto_on` (only if changed).
+4. Return `settings` and latest `sensors` (from the ESP32 device's `last_report`, with `age_s`).
+
+**Done when:** a curl call updates the zones and `auto_on` in the dashboard and returns settings + sensors.
+
+### [ ] P2.4 Test scripts
+- `supabase/tests/esp32-sync.sh` and `vision-sync.sh` (curl with example bodies from PRD §12).
+- Unit-test the `target` function: `automation ? auto : remote`.
+
+**Done when:** both scripts run green against the deployed functions (`supabase functions deploy`).
+
+---
+
+## Phase 3 — First slice: one relay, end to end
+
+> This is the most important milestone. Don't start Phase 4–7 until it works.
+
+### [ ] P3.1 ESP32 project + one relay
+- PlatformIO project (`board = esp32dev`, Arduino framework). Libraries: ArduinoJson.
+- `config.h`: pins, intervals. `secrets.h`: Wi-Fi SSID/password, Supabase URL, device key (copy from `secrets.example.h`, gitignored).
+- Drive relay 1 with an LED load. Set the pin to OFF level **before** `pinMode(OUTPUT)` so it doesn't click at boot.
+
+**Done when:** relay 1 toggles every 2 s in a test sketch, and stays OFF during reset.
+
+### [ ] P3.2 ESP32 → `esp32-sync`
+- Connect to Wi-Fi; `WiFiClientSecure` with the Supabase root CA certificate; `HTTPClient` POST every 2 s.
+- Send fixed sensor values for now; apply `target[0]` to relay 1; report `actual[0]`.
+
+**Done when:** changing `remote_on` for channel 1 in the dashboard (automation off) switches relay 1 within 5 s, and `actual_on` updates.
+
+### [ ] P3.3 Android project + login
+- New Android Studio project: Kotlin, Jetpack Compose, Material 3, min SDK 26.
+- Add supabase-kt (BOM + `auth-kt`, `postgrest-kt`, `realtime-kt`) and a Ktor Android engine. Pin versions in `libs.versions.toml`.
+- Supabase URL + **anon key** in `local.properties` → `BuildConfig` (not committed).
+- Email/password login, session saved, logout. MVVM: `ui/` screens → `ViewModel` → `data/` repository.
+
+**Done when:** the test user can log in, kill the app, reopen still logged in, and log out (T01).
+
+### [ ] P3.4 Android: one relay card
+- Screen showing relay 1: requested (`remote_on`), actual (`actual_on`), ON/OFF button that updates `remote_on`.
+- Subscribe to Realtime changes on `relays` for the room.
+
+**Done when — milestone:** tap ON in the app → relay 1 clicks → app shows *Actual: ON* within 5 s, without refreshing (T03 for one channel).
+
+---
+
+## Phase 4 — ESP32 complete
+
+### [ ] P4.1 All 8 relays
+- Relay array driven from `target[8]`; only write a pin when its value changes.
+
+**Done when:** each of the 8 channels can be toggled independently from the dashboard; repeated identical targets never re-click (T17).
+
+### [ ] P4.2 Wall switches + priority
+- Read 8 switches, 50 ms debounce. `relay[i] = manual[i] || target[i]` evaluated every loop (not only after sync).
+- Keep this decision in one small pure function so it can be unit-tested (`pio test -e native`).
+
+**Done when:** T04 and T05 pass; a switch reacts in < 100 ms with Wi-Fi unplugged.
+
+### [ ] P4.3 Temperature (DS18B20)
+- OneWire + DallasTemperature. Non-blocking read every 2 s. Disconnected (−127 °C / 85 °C at power-on) → `null`.
+
+**Done when:** realistic values arrive in `last_report`; unplugging gives `null` (T14).
+
+### [ ] P4.4 CO₂ (MH-Z19B)
+- UART2, 9600 baud, read command every 2 s. Ignore readings during the first 3 minutes (warm-up) → `null`. Checksum fail / timeout → `null`.
+
+**Done when:** values around 400–600 ppm outdoors-air level; breathing near it raises the value.
+
+### [ ] P4.5 Light (LDR)
+- ADC on GPIO 36, average 10 samples. Wire so **higher = brighter**.
+- Mount facing daylight, shaded from the room's own lights (PRD §8.3).
+
+**Done when:** covering the LDR lowers the value; switching room lights on barely changes it.
+
+### [ ] P4.6 Offline mode + recovery
+- Sync failure → keep last `target`. No success for 30 s → status LED blinks. Wi-Fi auto-reconnect. Watchdog reboot if the loop hangs.
+- Boot: all OFF → first successful sync applies `target`.
+
+**Done when:** T11 and T12 pass.
+
+---
+
+## Phase 5 — Vision (Python on the PC)
+
+Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
+(`opencv-python`, `ultralytics`, `numpy`, `requests`, `python-dotenv`, `pytest`).
+`.env`: `RTSP_URL`, `SUPABASE_URL`, `VISION_DEVICE_KEY`.
+
+### [ ] P5.1 Camera reader — `camera.py`
+- `cv2.VideoCapture(RTSP_URL)` in a **background thread that keeps only the latest frame** (otherwise OpenCV buffers and you process old video).
+- `get_latest()` returns `(frame, timestamp)` or `None`. Reconnect every 5 s on failure. Expose `camera_ok`.
+
+**Done when:** a preview window shows live video with < 1 s lag, and recovers by itself after unplugging the camera network cable for 30 s.
+
+### [ ] P5.2 Person detection — `detector.py`
+- Load `yolov8n.pt` once. `model(frame, classes=[0], conf=0.40, imgsz=640, verbose=False)`.
+- Return a list of `{conf, x1, y1, x2, y2}`. Throttle the main loop to 2–5 FPS.
+
+**Done when:** debug window draws boxes on people in the real room at ≥ 2 FPS on the PC.
+
+### [ ] P5.3 Calibration tool — `calibrate.py`
+- Opens a live frame; you click 4 corners for zone A, then B, C, D; saves normalised (0–1) polygons to `zones.json`. Shows the result overlaid for confirmation.
+
+```json
+{ "A": [[0.0,0.0],[0.5,0.0],[0.5,0.5],[0.0,0.5]], "B": [...], "C": [...], "D": [...] }
+```
+
+**Done when:** `zones.json` for the real room is committed and the overlay matches the seating areas.
+
+### [ ] P5.4 Zone mapping — `zones.py`
+- Person point = bottom-centre: `((x1+x2)/2 / w, y2 / h)`.
+- Point-in-polygon (`cv2.pointPolygonTest`) → count per zone. Points outside all zones are ignored.
+- Unit tests: points inside each zone, on a boundary, outside all.
+
+**Done when:** tests pass and the debug window shows correct per-zone counts with people in different zones.
+
+### [ ] P5.5 Occupancy stabilisation — `occupancy.py`
+- Implement Appendix A.2 (confirm time + vacancy time). Times come from settings.
+- Unit tests with a fake clock: brief appearance doesn't occupy; 3 s presence occupies; a 5 s gap doesn't vacate; `vacant_off_s` of absence vacates.
+
+**Done when:** tests pass; T08 behaviour visible in the debug window.
+
+### [ ] P5.6 Upload to Supabase — `cloud.py`
+- Every 2 s POST `vision-sync` with `camera_ok`, `fps`, zones (and `auto`, added in Phase 6). Use the returned settings. Timeout 5 s; on failure log and retry next tick — never crash the loop.
+
+**Done when:** zone rows in the dashboard follow people in the room within ~5 s.
+
+---
+
+## Phase 6 — Automation engine (Python)
+
+### [ ] P6.1 Rules — `automation.py`
+- Pure function: `decide(zones, sensors, settings, previous_auto) -> auto[8]` implementing PRD §8.3–8.4 (Appendix A.3), including hysteresis and missing-sensor fallbacks. Sensors with `age_s > 120` count as missing.
+- Unit tests for every row of the rules, plus T15 (hovering temperature doesn't chatter).
+
+**Done when:** all rule tests pass.
+
+### [ ] P6.2 Wire it into `main.py`
+- Loop: frame → detect → zones → occupancy → `decide` → `vision-sync`. When `camera_ok` is false, don't send zones/`auto` (freeze).
+
+**Done when (full auto loop):** with automation on, sitting in zone A turns on Fan 1 / Light 1 (if warm / dark) within 10 s; leaving turns them off after `vacant_off_s` (T06, T07, T09).
+
+### [ ] P6.3 Run as a background service
+- Run `main.py` at PC startup with auto-restart (NSSM or Windows Task Scheduler "restart on failure"). Log to a rotating file. Disable PC sleep.
+
+**Done when:** killing the process → it is back within 30 s; rebooting the PC → it starts without login actions (T18).
+
+---
+
+## Phase 7 — Android complete
+
+### [ ] P7.1 Dashboard
+- Device status chips (ESP32 / Vision worker / Camera — online if `last_seen_at` < 15 s; refresh every 10 s).
+- Automation switch (updates `room_settings.automation_enabled`).
+- 2×2 zone grid (occupied colour + person count) via Realtime.
+- Latest temperature, CO₂, light; "Sensor fault" when `null`.
+
+**Done when:** occupying a zone lights up its tile without refreshing; unplugging the camera shows "Camera offline" (T10).
+
+### [ ] P7.2 Appliances screen
+- 8 cards: name, requested, actual, source label (*Manual ON* / *Auto* / *Remote*), "Pending…" if requested ≠ actual for > 5 s.
+- ON/OFF buttons enabled only when automation is off.
+
+**Done when:** all 8 channels controllable (T03); T04 shows "Manual ON"; T16 causes no physical change.
+
+### [ ] P7.3 Settings screen
+- Edit the PRD §8.5 values with the same validation rules; show DB errors clearly.
+
+**Done when:** changing `vacant_off_s` in the app changes how long the worker waits.
+
+### [ ] P7.4 History screen
+- `event_logs` list (newest first, paged) + 24 h line chart of temperature / CO₂ / light from `sensor_readings`.
+
+**Done when:** switching a relay appears in history with source and time (shown in Asia/Kolkata).
+
+### [ ] P7.5 Errors and offline
+- "No connection" banner; retry on reconnect; loading and empty states on every screen.
+
+**Done when:** airplane mode → banner, no crash; back online → data refreshes by itself.
+
+---
+
+## Phase 8 — Reliability, security, installation
+
+### [ ] P8.1 Failure tests
+- Run T10–T18 from the PRD on the real setup; record results in `docs/testing/failure-tests.md` (date, steps, observed, pass/fail).
+
+**Done when:** all pass, or each failure has a fix or a written reason.
+
+### [ ] P8.2 Security check
+- T02 with a second user; T13 with a wrong key.
+- Search the repo, the APK and the firmware for the service-role key → must not be found.
+- Confirm ESP32 rejects a wrong certificate (temporarily use a wrong CA).
+
+**Done when:** all checks recorded in `docs/testing/security.md`.
+
+### [ ] P8.3 Mains installation
+- Enclosure, fuses, proper terminals; relay contacts rated for fan start current. Done/inspected by a qualified electrician.
+- Repeat T03–T07 with the real fans and lights.
+
+**Done when:** electrician sign-off noted, and real appliances pass T03–T07.
+
+---
+
+## Phase 9 — Evaluation & demo
+
+### [ ] P9.1 Detection accuracy
+- Run PRD §16 scenarios (≥ 30 trials). Record in `docs/testing/accuracy.md`.
+
+**Done when:** accuracy number computed (target ≥ 90 %); misses explained (occlusion, boundary, lighting).
+
+### [ ] P9.2 Response time
+- 10 trials each: sit → ON, leave → OFF, app tap → relay. Mean and max.
+
+**Done when:** numbers recorded in `docs/testing/response-time.md`.
+
+### [ ] P9.3 Energy saving
+- Run one real session (e.g. half a day) with automation on. Compute ON time per appliance from `event_logs`; compare with the all-on baseline (PRD §16).
+
+**Done when:** saving % recorded in `docs/testing/energy.md` with the inputs.
+
+### [ ] P9.4 Final docs and demo
+- `README.md`: setup for each part. Demo script: login → automation on → walk zone A → C → leave → wall switch → automation off → app control → unplug camera.
+
+**Done when:** a teammate who didn't build it can follow the README and run the demo.
+
+---
+
+## Team split (4 members)
+
+| Member | Owns | Phases |
+|---|---|---|
+| 1 | Android app | 3.3–3.4, 7 |
+| 2 | Supabase (DB, security, functions) | 0.4, 1, 2, 8.2 |
+| 3 | Python vision + automation | 0.3, 5, 6 |
+| 4 | ESP32 + hardware | 0.2, 3.1–3.2, 4, 8.3 |
+
+Everyone: Phase 0.1, 8.1, 9.
+
+---
+
+## Appendix A — Core logic (pseudocode)
+
+### A.1 `target` in `esp32-sync`
+
+```
+settings = room_settings for device.room_id
+relays   = relays for device.room_id order by channel
+target[i] = settings.automation_enabled ? relays[i].auto_on : relays[i].remote_on
+```
+
+ESP32 per loop (every ~10 ms):
+
+```
+for i in 0..7:
+    want = manual[i] OR last_target[i]
+    if want != current[i]: set pin i; current[i] = want
+```
+
+### A.2 Occupancy (per zone, `occupancy.py`)
+
+```
+on each processed frame at time now:
+    if count > 0:
+        last_seen = now
+        if first_seen is None: first_seen = now
+    elif first_seen is not None and now - last_seen > 2s:
+        first_seen = None                      # streak broken
+
+    if not occupied and first_seen and now - first_seen >= occupied_confirm_s:
+        occupied = True
+    if occupied and now - last_seen >= vacant_off_s:
+        occupied = False
+        first_seen = None
+```
+
+Camera down → don't call this at all (state frozen).
+
+### A.3 Automation rules (`automation.py`)
+
+```
+for zone, fan_ch, light_ch in [(A,1,5),(B,2,6),(C,3,7),(D,4,8)]:
+    occ = zones[zone].occupied
+
+    # light
+    if not occ:                 light = False
+    elif ldr is None:           light = True
+    elif prev[light_ch]:        light = not (ldr > light_off_above)
+    else:                       light = ldr < light_on_below
+
+    # fan
+    warm = (t is not None and t >= temp_on_c) or (co2 is not None and co2 >= co2_on_ppm)
+    cool = (t is None or t <= temp_off_c) and (co2 is None or co2 <= co2_off_ppm)
+    if not occ:                         fan = False
+    elif t is None and co2 is None:     fan = True
+    elif prev[fan_ch]:                  fan = not cool
+    else:                               fan = warm
+
+    auto[fan_ch] = fan; auto[light_ch] = light
+```
+
+### A.4 Main loop (`main.py`)
+
+```
+every tick (~0.3 s):
+    frame = camera.get_latest()
+    if frame:
+        people  = detector.detect(frame)
+        counts  = zones.count(people)
+        occ     = occupancy.update(counts, now, settings)
+        auto    = automation.decide(occ, sensors, settings, auto)
+    every 2 s:
+        resp = cloud.vision_sync(camera_ok, fps, occ if camera_ok else None, auto if camera_ok else None)
+        if resp: settings, sensors = resp.settings, resp.sensors
+```

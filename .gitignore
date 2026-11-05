@@ -1,0 +1,51 @@
+# Secrets — never commit
+.env
+.env.*
+!.env.example
+secrets.h
+local.properties
+supabase/.env
+supabase/functions/.env
+*.keys.txt
+
+# Model weights (downloaded at runtime)
+*.pt
+*.onnx
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+*.egg-info/
+vision/logs/
+vision/debug_frames/
+
+# PlatformIO / firmware
+firmware/.pio/
+firmware/.vscode/
+
+# Android
+android/.gradle/
+android/build/
+android/app/build/
+android/.idea/
+android/captures/
+*.iml
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Supabase CLI
+supabase/.branches/
+supabase/.temp/
+
+# Editors / OS
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Note: vision/zones.json IS committed (calibrated zone polygons).
