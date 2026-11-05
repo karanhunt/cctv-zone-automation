@@ -62,6 +62,15 @@ class OccupancyTracker:
                 z.first_seen = None
         return self.zones
 
+    def resume(self, now: float) -> None:
+        """Call when frames come back after a camera outage. The outage was missing
+        data, not an empty room (rule 5): occupied zones restart their vacancy timer
+        from now, and half-finished confirm streaks are dropped."""
+        for z in self.zones.values():
+            z.first_seen = None
+            if z.occupied:
+                z.last_seen = now
+
     def occupied(self) -> dict[str, bool]:
         return {k: z.occupied for k, z in self.zones.items()}
 
