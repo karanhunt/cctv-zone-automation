@@ -1,0 +1,7 @@
+{
+  "name": "cctv-db-tests",
+  "private": true,
+  "type": "module",
+  "scripts": { "test": "node db_test.mjs" },
+  "devDependencies": { "@electric-sql/pglite": "0.3.16" }
+}
