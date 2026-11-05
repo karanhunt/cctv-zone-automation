@@ -28,8 +28,8 @@ CCTV ──RTSP──▶ vision/ (Python on PC) ──vision-sync──▶ Supab
 | Folder | What | Status |
 |---|---|---|
 | `supabase/` | Database migrations, seed data, Edge Functions (`esp32-sync`, `vision-sync`) | written + tested offline; not deployed |
-| `vision/` | Python worker: camera, detector, zones, occupancy, automation, cloud | pure logic done (zones, occupancy, automation) |
-| `firmware/` | PlatformIO ESP32 project: relays, switches, sensors, cloud sync | planned (P3.1) |
+| `vision/` | Python worker: camera, detector, zones, occupancy, automation, cloud | written + tested; needs the real camera |
+| `firmware/` | PlatformIO ESP32 project: relays, switches, sensors, cloud sync | builds + logic tested; needs the board |
 | `android/` | Kotlin + Jetpack Compose app | planned (P3.3) |
 | `docs/` | PRD, plan, wiring, test results | — |
 

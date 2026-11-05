@@ -58,13 +58,18 @@ python supabase/tests/smoke_test.py                # needs SUPABASE_URL, ESP32_D
 cd vision && python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements-dev.txt                # enough for pytest (works now)
 pytest
-pip install -r requirements.txt                    # full worker (OpenCV, YOLO)
-python calibrate.py                                # (planned, P5.3) draw zones → zones.json
-python main.py --debug                             # (planned, P6.2) run with preview window
+pip install -r requirements.txt                    # full worker (OpenCV, YOLO; downloads yolov8n.pt on first run)
+python calibrate.py [--source 0]                   # draw zones → zones.json (webcam/file for trying it)
+python main.py --debug [--source 0] [--offline]    # run with preview window; --offline skips Supabase
+# as a service (admin PowerShell, once): powershell -ExecutionPolicy Bypass -File vision\service\install_task.ps1
 
-# Firmware (planned, P3.1)
-cd firmware && pio run -t upload && pio device monitor
-pio test -e native                                 # pure-logic tests
+# Firmware (pip install platformio)
+cd firmware && copy include\secrets.example.h include\secrets.h   # then fill it in
+pio run                                            # build (works now)
+pio run -t upload && pio device monitor            # flash + serial log (needs the board)
+pio test -e native                                 # pure-logic tests; on Windows needs MinGW gcc on PATH:
+#   pio pkg install -g -t platformio/toolchain-gccmingw32  → add %USERPROFILE%\.platformio\packages\toolchain-gccmingw32\bin to PATH
+python tools/make_root_ca.py                       # regenerate include/root_ca.h (needs certifi + openssl)
 
 # Android (planned, P3.3)
 cd android && ./gradlew assembleDebug
@@ -136,6 +141,6 @@ Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the 
 ## Status
 
 - Repo: github.com/karanhunt/cctv-zone-automation (private).
-- Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), vision pure logic (P5.4, P5.5, P6.1). See stage notes in the plan.
+- Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), the whole vision worker (Phases 5–6), and the ESP32 firmware (P3.1–P3.2, Phase 4; builds, 19 native tests). See the stage notes in the plan; most are `[~]` because their "Done when" needs the real project or hardware.
 - Blocked on people/hardware: Supabase project (P0.4) to deploy Phases 1–2; camera RTSP URL (P0.3); relay trigger level (P0.2) — see PRD §17.
-- Next code that needs no hardware: P5.6 `cloud.py`, P5.1 `camera.py` / P5.2 `detector.py` / P5.3 `calibrate.py`, P3.1 firmware skeleton, P3.3 Android project.
+- Next code that needs no hardware: Android app (P3.3–P3.4, Phase 7). This PC has no JDK / Android SDK yet.

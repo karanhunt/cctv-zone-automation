@@ -77,7 +77,8 @@ cctv-zone-automation/
 
 **Done when:** everyone can clone the repo and sees the layout.
 
-### [ ] P0.2 Freeze the hardware
+### [~] P0.2 Freeze the hardware
+> _Status 2026-11-05:_ `docs/wiring.md` written with the pin map. **Left:** parts on the bench, confirm relay trigger level.
 - Buy / collect the items in PRD §4.
 - Confirm the relay module's trigger level (most are **active-LOW**: pin LOW = relay ON).
 - Write `docs/wiring.md` with the pin map below (adjust if your board differs):
@@ -197,14 +198,16 @@ Logic (see Appendix A.1):
 
 > This is the most important milestone. Don't start Phase 4–7 until it works.
 
-### [ ] P3.1 ESP32 project + one relay
+### [~] P3.1 ESP32 project + one relay
+> _Status 2026-11-05:_ PlatformIO project builds for `esp32dev`; safe boot sets the OFF level before `pinMode`. Used the real firmware instead of a separate toggle sketch. **Left:** flash it with an LED load and check no click during reset.
 - PlatformIO project (`board = esp32dev`, Arduino framework). Libraries: ArduinoJson.
 - `config.h`: pins, intervals. `secrets.h`: Wi-Fi SSID/password, Supabase URL, device key (copy from `secrets.example.h`, gitignored).
 - Drive relay 1 with an LED load. Set the pin to OFF level **before** `pinMode(OUTPUT)` so it doesn't click at boot.
 
 **Done when:** relay 1 toggles every 2 s in a test sketch, and stays OFF during reset.
 
-### [ ] P3.2 ESP32 → `esp32-sync`
+### [~] P3.2 ESP32 → `esp32-sync`
+> _Status 2026-11-05:_ HTTPS sync task (core 0) with CA validation written; builds. **Left:** needs deployed functions + `secrets.h`, then the dashboard test.
 - Connect to Wi-Fi; `WiFiClientSecure` with the Supabase root CA certificate; `HTTPClient` POST every 2 s.
 - Send fixed sensor values for now; apply `target[0]` to relay 1; report `actual[0]`.
 
@@ -228,34 +231,40 @@ Logic (see Appendix A.1):
 
 ## Phase 4 — ESP32 complete
 
-### [ ] P4.1 All 8 relays
+### [~] P4.1 All 8 relays
+> _Status 2026-11-05:_ 8 relays, pins written only on change; T17 covered by native test. **Left:** hardware check.
 - Relay array driven from `target[8]`; only write a pin when its value changes.
 
 **Done when:** each of the 8 channels can be toggled independently from the dashboard; repeated identical targets never re-click (T17).
 
-### [ ] P4.2 Wall switches + priority
+### [~] P4.2 Wall switches + priority
+> _Status 2026-11-05:_ Debounce + `manual OR target` every loop, in `lib/core` with native tests (T04/T05 logic). Network runs on the other core, so switches never wait for it. **Left:** T04/T05 on hardware, < 100 ms with Wi-Fi unplugged.
 - Read 8 switches, 50 ms debounce. `relay[i] = manual[i] || target[i]` evaluated every loop (not only after sync).
 - Keep this decision in one small pure function so it can be unit-tested (`pio test -e native`).
 
 **Done when:** T04 and T05 pass; a switch reacts in < 100 ms with Wi-Fi unplugged.
 
-### [ ] P4.3 Temperature (DS18B20)
+### [~] P4.3 Temperature (DS18B20)
+> _Status 2026-11-05:_ Async DS18B20; −127 / 85 → null (native test). **Left:** hardware.
 - OneWire + DallasTemperature. Non-blocking read every 2 s. Disconnected (−127 °C / 85 °C at power-on) → `null`.
 
 **Done when:** realistic values arrive in `last_report`; unplugging gives `null` (T14).
 
-### [ ] P4.4 CO₂ (MH-Z19B)
+### [~] P4.4 CO₂ (MH-Z19B)
+> _Status 2026-11-05:_ MH-Z19B non-blocking UART, checksum, 3-min warm-up, timeout → null. **Left:** hardware.
 - UART2, 9600 baud, read command every 2 s. Ignore readings during the first 3 minutes (warm-up) → `null`. Checksum fail / timeout → `null`.
 
 **Done when:** values around 400–600 ppm outdoors-air level; breathing near it raises the value.
 
-### [ ] P4.5 Light (LDR)
+### [~] P4.5 Light (LDR)
+> _Status 2026-11-05:_ 10-sample average on GPIO 36, 11 dB attenuation. **Left:** hardware + mounting.
 - ADC on GPIO 36, average 10 samples. Wire so **higher = brighter**.
 - Mount facing daylight, shaded from the room's own lights (PRD §8.3).
 
 **Done when:** covering the LDR lowers the value; switching room lights on barely changes it.
 
-### [ ] P4.6 Offline mode + recovery
+### [~] P4.6 Offline mode + recovery
+> _Status 2026-11-05:_ Keeps last target, LED blinks after 30 s, Wi-Fi re-begin after 30 s down, task watchdog (20 s) on loop + sync task. **Left:** T11, T12 on hardware.
 - Sync failure → keep last `target`. No success for 30 s → status LED blinks. Wi-Fi auto-reconnect. Watchdog reboot if the loop hangs.
 - Boot: all OFF → first successful sync applies `target`.
 
@@ -269,19 +278,22 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 (`opencv-python`, `ultralytics`, `numpy`, `requests`, `python-dotenv`, `pytest`).
 `.env`: `RTSP_URL`, `SUPABASE_URL`, `VISION_DEVICE_KEY`.
 
-### [ ] P5.1 Camera reader — `camera.py`
+### [~] P5.1 Camera reader — `camera.py`
+> _Status 2026-11-05:_ `camera.py` with tests (fake capture: latest frame only, reconnect, stale → not ok). **Left:** real RTSP: < 1 s lag, recovery after unplugging.
 - `cv2.VideoCapture(RTSP_URL)` in a **background thread that keeps only the latest frame** (otherwise OpenCV buffers and you process old video).
 - `get_latest()` returns `(frame, timestamp)` or `None`. Reconnect every 5 s on failure. Expose `camera_ok`.
 
 **Done when:** a preview window shows live video with < 1 s lag, and recovers by itself after unplugging the camera network cable for 30 s.
 
-### [ ] P5.2 Person detection — `detector.py`
+### [~] P5.2 Person detection — `detector.py`
+> _Status 2026-11-05:_ `detector.py` verified on a sample image: 3/3 people at ~26 FPS on CPU. **Left:** the real room.
 - Load `yolov8n.pt` once. `model(frame, classes=[0], conf=0.40, imgsz=640, verbose=False)`.
 - Return a list of `{conf, x1, y1, x2, y2}`. Throttle the main loop to 2–5 FPS.
 
 **Done when:** debug window draws boxes on people in the real room at ≥ 2 FPS on the PC.
 
-### [ ] P5.3 Calibration tool — `calibrate.py`
+### [~] P5.3 Calibration tool — `calibrate.py`
+> _Status 2026-11-05:_ `calibrate.py` written (click logic tested). **Left:** calibrate the real room and commit `zones.json`.
 - Opens a live frame; you click 4 corners for zone A, then B, C, D; saves normalised (0–1) polygons to `zones.json`. Shows the result overlaid for confirmation.
 
 ```json
@@ -305,7 +317,8 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 **Done when:** tests pass; T08 behaviour visible in the debug window.
 
-### [ ] P5.6 Upload to Supabase — `cloud.py`
+### [~] P5.6 Upload to Supabase — `cloud.py`
+> _Status 2026-11-05:_ `cloud.py` with tests (never raises, never logs key/URL). **Left:** run against the deployed function.
 - Every 2 s POST `vision-sync` with `camera_ok`, `fps`, zones (and `auto`, added in Phase 6). Use the returned settings. Timeout 5 s; on failure log and retry next tick — never crash the loop.
 
 **Done when:** zone rows in the dashboard follow people in the room within ~5 s.
@@ -321,14 +334,16 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 **Done when:** all rule tests pass.
 
-### [ ] P6.2 Wire it into `main.py`
+### [~] P6.2 Wire it into `main.py`
+> _Status 2026-11-05:_ `main.py` Worker loop with tests incl. T06, T07, T09, T10 behaviour, start-up warm-up and outage resume. **Left:** full auto loop in the room.
 - Loop: frame → detect → zones → occupancy → `decide` → `vision-sync`. When `camera_ok` is false, don't send zones/`auto` (freeze).
 
-> **Note for this stage:** at worker start every zone is vacant, so the first upload would write `auto_on = false` before anyone is confirmed. Hold the first `zones`/`auto` upload for a short warm-up (≥ `occupied_confirm_s` + 2 s of camera frames) so a restart never switches appliances off on people (rule 5).
+> **Note for this stage (implemented in `main.py`):** at worker start every zone is vacant, so the first upload would write `auto_on = false` before anyone is confirmed. Hold the first `zones`/`auto` upload for a short warm-up (≥ `occupied_confirm_s` + 2 s of camera frames) so a restart never switches appliances off on people (rule 5).
 
 **Done when (full auto loop):** with automation on, sitting in zone A turns on Fan 1 / Light 1 (if warm / dark) within 10 s; leaving turns them off after `vacant_off_s` (T06, T07, T09).
 
-### [ ] P6.3 Run as a background service
+### [~] P6.3 Run as a background service
+> _Status 2026-11-05:_ `vision/service/install_task.ps1` (Task Scheduler at boot as SYSTEM) + `run_worker.ps1` (restarts 5 s after exit). **Left:** install on the PC, T18.
 - Run `main.py` at PC startup with auto-restart (NSSM or Windows Task Scheduler "restart on failure"). Log to a rotating file. Disable PC sleep.
 
 **Done when:** killing the process → it is back within 30 s; rebooting the PC → it starts without login actions (T18).
