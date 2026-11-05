@@ -1,0 +1,13 @@
+# Supabase CLI config. Only non-default values are listed; the CLI fills in the rest.
+project_id = "cctv-zone-automation"
+
+[db.seed]
+enabled = true
+sql_paths = ["./seed.sql"]
+
+# Devices authenticate with x-device-key, not a user JWT (PRD §12).
+[functions.esp32-sync]
+verify_jwt = false
+
+[functions.vision-sync]
+verify_jwt = false
