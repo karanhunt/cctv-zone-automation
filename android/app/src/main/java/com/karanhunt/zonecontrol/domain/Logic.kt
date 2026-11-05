@@ -1,0 +1,192 @@
+package com.karanhunt.zonecontrol.domain
+
+import com.karanhunt.zonecontrol.data.Device
+import com.karanhunt.zonecontrol.data.Relay
+import com.karanhunt.zonecontrol.data.RoomSettings
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.doubleOrNull
+import java.time.Duration
+import java.time.Instant
+import java.time.OffsetDateTime
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+// Pure app logic (no Android, no network) — unit-tested in src/test.
+
+const val ONLINE_WINDOW_S = 15L   // PRD §9: online if last_seen_at within 15 s
+const val PENDING_AFTER_S = 5L    // FR-A3: "pending" if requested ≠ actual for > 5 s
+
+val KOLKATA: ZoneId = ZoneId.of("Asia/Kolkata")
+private val TIME_FMT = DateTimeFormatter.ofPattern("dd MMM, HH:mm:ss", Locale.ENGLISH)
+private val SHORT_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
+
+/** Postgres timestamptz ("2026-11-05T10:00:00.123+00:00") → Instant. */
+fun parseInstant(s: String?): Instant? =
+    if (s.isNullOrBlank()) null else runCatching { OffsetDateTime.parse(s).toInstant() }.getOrNull()
+
+fun formatTime(i: Instant?): String = i?.atZone(KOLKATA)?.format(TIME_FMT) ?: "—"
+fun formatShortTime(i: Instant): String = i.atZone(KOLKATA).format(SHORT_TIME_FMT)
+
+fun isOnline(lastSeenAt: String?, now: Instant): Boolean {
+    val seen = parseInstant(lastSeenAt) ?: return false
+    return Duration.between(seen, now).seconds < ONLINE_WINDOW_S
+}
+
+// ---------- relays (PRD §8.1) ----------
+
+fun target(r: Relay, automationEnabled: Boolean): Boolean = if (automationEnabled) r.autoOn else r.remoteOn
+
+/** What the relay should be: wall switch ON wins, else target. */
+fun requested(r: Relay, automationEnabled: Boolean): Boolean = r.manualOn || target(r, automationEnabled)
+
+enum class Source(val label: String) { MANUAL("Manual ON"), AUTO("Auto"), REMOTE("Remote") }
+
+fun source(r: Relay, automationEnabled: Boolean): Source = when {
+    r.manualOn -> Source.MANUAL
+    automationEnabled -> Source.AUTO
+    else -> Source.REMOTE
+}
+
+fun isPending(r: Relay, automationEnabled: Boolean, now: Instant): Boolean {
+    if (requested(r, automationEnabled) == r.actualOn) return false
+    val since = parseInstant(r.updatedAt) ?: return true
+    return Duration.between(since, now).seconds > PENDING_AFTER_S
+}
+
+/** FR-A4: remote buttons only work when automation is off. */
+fun canRemoteControl(settings: RoomSettings?): Boolean = settings != null && !settings.automationEnabled
+
+// ---------- devices ----------
+
+enum class CameraStatus { OK, CAMERA_OFFLINE, WORKER_OFFLINE }
+
+fun cameraStatus(vision: Device?, now: Instant): CameraStatus {
+    if (vision == null || !isOnline(vision.lastSeenAt, now)) return CameraStatus.WORKER_OFFLINE
+    val ok = (vision.lastReport?.get("camera_ok") as? JsonPrimitive)?.booleanOrNull
+    return if (ok == true) CameraStatus.OK else CameraStatus.CAMERA_OFFLINE
+}
+
+data class SensorSnapshot(
+    val temperatureC: Double?,
+    val co2Ppm: Double?,
+    val ldr: Double?,
+    val reportedAt: Instant?,
+)
+
+/** Latest sensor values from the ESP32's last report. Missing values = sensor fault. */
+fun sensorsFrom(esp32: Device?): SensorSnapshot {
+    val r: JsonObject? = esp32?.lastReport
+    fun num(key: String) = (r?.get(key) as? JsonPrimitive)?.doubleOrNull
+    val at = (r?.get("received_at") as? JsonPrimitive)?.content
+    return SensorSnapshot(num("temperature_c"), num("co2_ppm"), num("ldr"), parseInstant(at))
+}
+
+// ---------- settings form (PRD §8.5, same rules as the DB check constraints) ----------
+
+data class SettingsForm(
+    val tempOnC: String = "",
+    val tempOffC: String = "",
+    val co2OnPpm: String = "",
+    val co2OffPpm: String = "",
+    val lightOnBelow: String = "",
+    val lightOffAbove: String = "",
+    val occupiedConfirmS: String = "",
+    val vacantOffS: String = "",
+) {
+    companion object {
+        fun from(s: RoomSettings) = SettingsForm(
+            tempOnC = trimNumber(s.tempOnC),
+            tempOffC = trimNumber(s.tempOffC),
+            co2OnPpm = s.co2OnPpm.toString(),
+            co2OffPpm = s.co2OffPpm.toString(),
+            lightOnBelow = s.lightOnBelow.toString(),
+            lightOffAbove = s.lightOffAbove.toString(),
+            occupiedConfirmS = s.occupiedConfirmS.toString(),
+            vacantOffS = s.vacantOffS.toString(),
+        )
+
+        private fun trimNumber(d: Double): String =
+            if (d == Math.floor(d)) d.toLong().toString() else d.toString()
+    }
+}
+
+data class ValidSettings(
+    val tempOnC: Double,
+    val tempOffC: Double,
+    val co2OnPpm: Int,
+    val co2OffPpm: Int,
+    val lightOnBelow: Int,
+    val lightOffAbove: Int,
+    val occupiedConfirmS: Int,
+    val vacantOffS: Int,
+)
+
+sealed interface Validation {
+    data class Ok(val value: ValidSettings) : Validation
+    /** Field name → message. */
+    data class Errors(val errors: Map<String, String>) : Validation
+}
+
+fun validate(f: SettingsForm): Validation {
+    val e = linkedMapOf<String, String>()
+    fun dbl(name: String, v: String) = v.trim().toDoubleOrNull().also { if (it == null) e[name] = "Enter a number" }
+    fun int(name: String, v: String) = v.trim().toIntOrNull().also { if (it == null) e[name] = "Enter a whole number" }
+
+    val tOn = dbl("tempOnC", f.tempOnC)
+    val tOff = dbl("tempOffC", f.tempOffC)
+    val cOn = int("co2OnPpm", f.co2OnPpm)
+    val cOff = int("co2OffPpm", f.co2OffPpm)
+    val lOn = int("lightOnBelow", f.lightOnBelow)
+    val lOff = int("lightOffAbove", f.lightOffAbove)
+    val conf = int("occupiedConfirmS", f.occupiedConfirmS)
+    val vac = int("vacantOffS", f.vacantOffS)
+
+    if (tOn != null && tOff != null) {
+        if (tOff >= tOn) e["tempOffC"] = "Must be below the ON temperature"
+        if (tOff < 0) e["tempOffC"] = "Must be 0 °C or more"
+        if (tOn > 60) e["tempOnC"] = "Must be 60 °C or less"
+    }
+    if (cOn != null && cOff != null) {
+        if (cOff >= cOn) e["co2OffPpm"] = "Must be below the ON level"
+        if (cOff < 300) e["co2OffPpm"] = "Must be 300 ppm or more"
+        if (cOn > 5000) e["co2OnPpm"] = "Must be 5000 ppm or less"
+    }
+    if (lOn != null && lOff != null) {
+        if (lOn >= lOff) e["lightOnBelow"] = "Must be below the OFF level"
+        if (lOn < 0) e["lightOnBelow"] = "Must be 0 or more"
+        if (lOff > 4095) e["lightOffAbove"] = "Must be 4095 or less"
+    }
+    if (conf != null && conf !in 1..30) e["occupiedConfirmS"] = "Must be 1–30 s"
+    if (vac != null && vac !in 10..1800) e["vacantOffS"] = "Must be 10–1800 s"
+
+    if (e.isNotEmpty()) return Validation.Errors(e)
+    return Validation.Ok(ValidSettings(tOn!!, tOff!!, cOn!!, cOff!!, lOn!!, lOff!!, conf!!, vac!!))
+}
+
+// ---------- history ----------
+
+fun describeEvent(kind: String, channel: Int?, source: String?, details: JsonObject?): String {
+    val name = (details?.get("name") as? JsonPrimitive)?.content ?: channel?.let { "Relay $it" } ?: ""
+    fun flag(key: String) = (details?.get(key) as? JsonPrimitive)?.booleanOrNull
+    return when (kind) {
+        "relay_on" -> "$name switched ON"
+        "relay_off" -> "$name switched OFF"
+        "remote_changed" -> "$name requested ${if (flag("remote_on") == true) "ON" else "OFF"}" +
+            if (source == "system") " (automation turned off)" else ""
+        "automation_toggled" -> "Automation turned ${if (flag("automation_enabled") == true) "ON" else "OFF"}"
+        "settings_changed" -> "Settings changed: " + (details?.keys?.joinToString() ?: "")
+        else -> kind
+    }
+}
+
+fun sourceLabel(source: String?): String = when (source) {
+    "manual" -> "Wall switch"
+    "auto" -> "Automation"
+    "remote" -> "Remote"
+    "app" -> "App"
+    "system" -> "System"
+    else -> ""
+}
