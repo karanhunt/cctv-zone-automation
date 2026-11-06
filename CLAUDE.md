@@ -71,8 +71,13 @@ pio test -e native                                 # pure-logic tests; on Window
 #   pio pkg install -g -t platformio/toolchain-gccmingw32  → add %USERPROFILE%\.platformio\packages\toolchain-gccmingw32\bin to PATH
 python tools/make_root_ca.py                       # regenerate include/root_ca.h (needs certifi + openssl)
 
-# Android (planned, P3.3)
-cd android && ./gradlew assembleDebug
+# Android — toolchain in %USERPROFILE%\.android-dev (jdk17, sdk, gradle)
+export JAVA_HOME="$(cygpath -w "$HOME/.android-dev/jdk17")"   # Git Bash; PowerShell: $env:JAVA_HOME="$env:USERPROFILE\.android-dev\jdk17"
+# android/local.properties (gitignored): sdk.dir=C:/Users/<you>/.android-dev/sdk
+#                                        supabase.url=https://<ref>.supabase.co
+#                                        supabase.anonKey=<anon public key>   (blank → app shows "App not configured")
+cd android && ./gradlew assembleDebug              # → app/build/outputs/apk/debug/app-debug.apk
+./gradlew testDebugUnitTest                        # JVM tests for domain/Logic.kt (LogicTest.kt)
 ```
 
 Platform is Windows. Scripts should work in PowerShell or be written in Python.
@@ -141,6 +146,5 @@ Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the 
 ## Status
 
 - Repo: github.com/karanhunt/cctv-zone-automation (private).
-- Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), the whole vision worker (Phases 5–6), and the ESP32 firmware (P3.1–P3.2, Phase 4; builds, 19 native tests). See the stage notes in the plan; most are `[~]` because their "Done when" needs the real project or hardware.
-- Blocked on people/hardware: Supabase project (P0.4) to deploy Phases 1–2; camera RTSP URL (P0.3); relay trigger level (P0.2) — see PRD §17.
-- Next code that needs no hardware: Android app (P3.3–P3.4, Phase 7). This PC has no JDK / Android SDK yet.
+- Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), the whole vision worker (Phases 5–6), the ESP32 firmware (P3.1–P3.2, Phase 4; builds, 19 native tests), and the Android app (P3.3–P3.4, Phase 7; `assembleDebug` builds, 51 JVM logic tests). See the stage notes in the plan; most are `[~]` because their "Done when" needs the real project or hardware.
+- Main blocker for every part: the Supabase project (P0.4) — needed to deploy Phases 1–2 and to run the app, worker and ESP32 end to end. Also waiting on: camera RTSP URL (P0.3); relay trigger level (P0.2) — see PRD §17.

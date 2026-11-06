@@ -213,7 +213,8 @@ Logic (see Appendix A.1):
 
 **Done when:** changing `remote_on` for channel 1 in the dashboard (automation off) switches relay 1 within 5 s, and `actual_on` updates.
 
-### [ ] P3.3 Android project + login
+### [~] P3.3 Android project + login
+> _Status 2026-11-06:_ `android/` project written (AGP 9.5, Kotlin 2.4, Compose BOM, supabase-kt 3.9 with auth/postgrest/realtime, minSdk 26, MVVM); `./gradlew assembleDebug` builds `app-debug.apk`. URL + anon key come from `local.properties` → `BuildConfig`; with blank keys the app shows "App not configured". Email/password login with saved session + logout. **Left:** fill `local.properties` and run T01 on a phone against the real project (needs P0.4).
 - New Android Studio project: Kotlin, Jetpack Compose, Material 3, min SDK 26.
 - Add supabase-kt (BOM + `auth-kt`, `postgrest-kt`, `realtime-kt`) and a Ktor Android engine. Pin versions in `libs.versions.toml`.
 - Supabase URL + **anon key** in `local.properties` → `BuildConfig` (not committed).
@@ -221,7 +222,8 @@ Logic (see Appendix A.1):
 
 **Done when:** the test user can log in, kill the app, reopen still logged in, and log out (T01).
 
-### [ ] P3.4 Android: one relay card
+### [~] P3.4 Android: one relay card
+> _Status 2026-11-06:_ Done as part of the full Appliances screen (P7.2): every card shows requested + actual, ON/OFF updates `remote_on`, Realtime on `relays`. **Left:** the milestone check (T03 for channel 1) on a phone with the board and the real project.
 - Screen showing relay 1: requested (`remote_on`), actual (`actual_on`), ON/OFF button that updates `remote_on`.
 - Subscribe to Realtime changes on `relays` for the room.
 
@@ -352,7 +354,8 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ## Phase 7 — Android complete
 
-### [ ] P7.1 Dashboard
+### [~] P7.1 Dashboard
+> _Status 2026-11-06:_ Written + builds: device chips (15 s online window, 10 s refresh), automation switch, 2×2 zone grid via Realtime, sensors with "Sensor fault" on `null`. Status logic (`isOnline`, `cameraStatus`, `sensorsFrom`) unit-tested incl. T10, T14, T18 (`LogicTest.kt`, 51 tests). **Left:** zone tile + T10 against the real worker and project.
 - Device status chips (ESP32 / Vision worker / Camera — online if `last_seen_at` < 15 s; refresh every 10 s).
 - Automation switch (updates `room_settings.automation_enabled`).
 - 2×2 zone grid (occupied colour + person count) via Realtime.
@@ -360,23 +363,27 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 **Done when:** occupying a zone lights up its tile without refreshing; unplugging the camera shows "Camera offline" (T10).
 
-### [ ] P7.2 Appliances screen
+### [~] P7.2 Appliances screen
+> _Status 2026-11-06:_ Written + builds: 8 cards with requested/actual/source and "Pending…" (> 5 s); buttons only when automation is off. `requested`/`source`/`isPending`/`canRemoteControl` unit-tested incl. T04, T05, FR-A4. **Left:** T03, T04, T16 on the real setup.
 - 8 cards: name, requested, actual, source label (*Manual ON* / *Auto* / *Remote*), "Pending…" if requested ≠ actual for > 5 s.
 - ON/OFF buttons enabled only when automation is off.
 
 **Done when:** all 8 channels controllable (T03); T04 shows "Manual ON"; T16 causes no physical change.
 
-### [ ] P7.3 Settings screen
+### [~] P7.3 Settings screen
+> _Status 2026-11-06:_ Written + builds. `validate` unit-tested against every §8.5 rule and the DB check constraints (boundaries; temperatures limited to 1 decimal to match `numeric(4,1)`; NaN/Infinity rejected). DB errors are shown. **Left:** change `vacant_off_s` in the app and watch the worker use it.
 - Edit the PRD §8.5 values with the same validation rules; show DB errors clearly.
 
 **Done when:** changing `vacant_off_s` in the app changes how long the worker waits.
 
-### [ ] P7.4 History screen
+### [~] P7.4 History screen
+> _Status 2026-11-06:_ Written + builds: paged `event_logs` + 24 h sensor chart; times in Asia/Kolkata. `formatTime` / `describeEvent` unit-tested. **Left:** switch a relay on the real setup and see it in history.
 - `event_logs` list (newest first, paged) + 24 h line chart of temperature / CO₂ / light from `sensor_readings`.
 
 **Done when:** switching a relay appears in history with source and time (shown in Asia/Kolkata).
 
-### [ ] P7.5 Errors and offline
+### [~] P7.5 Errors and offline
+> _Status 2026-11-06:_ Written + builds: "No connection" banner, retry on reconnect, loading/empty states. **Left:** airplane-mode test on a phone against the real project.
 - "No connection" banner; retry on reconnect; loading and empty states on every screen.
 
 **Done when:** airplane mode → banner, no crash; back online → data refreshes by itself.
