@@ -23,9 +23,19 @@ val KOLKATA: ZoneId = ZoneId.of("Asia/Kolkata")
 private val TIME_FMT = DateTimeFormatter.ofPattern("dd MMM, HH:mm:ss", Locale.ENGLISH)
 private val SHORT_TIME_FMT = DateTimeFormatter.ofPattern("HH:mm", Locale.ENGLISH)
 
-/** Postgres timestamptz ("2026-11-05T10:00:00.123+00:00") → Instant. */
-fun parseInstant(s: String?): Instant? =
-    if (s.isNullOrBlank()) null else runCatching { OffsetDateTime.parse(s).toInstant() }.getOrNull()
+private val SHORT_OFFSET = Regex("""([+-]\d{2})(\d{2})?$""")
+
+/**
+ * Postgres timestamptz → Instant. Accepts the ISO form PostgREST returns
+ * ("2026-11-05T10:00:00.123+00:00"), JS toISOString ("...Z") and Postgres text
+ * ("2026-11-05 10:00:00.123+00", "+0530"). No offset → null.
+ */
+fun parseInstant(s: String?): Instant? {
+    if (s.isNullOrBlank()) return null
+    val iso = s.trim().replaceFirst(' ', 'T')
+        .replace(SHORT_OFFSET) { m -> "${m.groupValues[1]}:${m.groupValues[2].ifEmpty { "00" }}" }
+    return runCatching { OffsetDateTime.parse(iso).toInstant() }.getOrNull()
+}
 
 fun formatTime(i: Instant?): String = i?.atZone(KOLKATA)?.format(TIME_FMT) ?: "—"
 fun formatShortTime(i: Instant): String = i.atZone(KOLKATA).format(SHORT_TIME_FMT)
@@ -53,7 +63,8 @@ fun source(r: Relay, automationEnabled: Boolean): Source = when {
 fun isPending(r: Relay, automationEnabled: Boolean, now: Instant): Boolean {
     if (requested(r, automationEnabled) == r.actualOn) return false
     val since = parseInstant(r.updatedAt) ?: return true
-    return Duration.between(since, now).seconds > PENDING_AFTER_S
+    // Compare whole durations: .seconds truncates, so 5.9 s would not count as "> 5 s".
+    return Duration.between(since, now) > Duration.ofSeconds(PENDING_AFTER_S)
 }
 
 /** FR-A4: remote buttons only work when automation is off. */
@@ -132,7 +143,18 @@ sealed interface Validation {
 
 fun validate(f: SettingsForm): Validation {
     val e = linkedMapOf<String, String>()
-    fun dbl(name: String, v: String) = v.trim().toDoubleOrNull().also { if (it == null) e[name] = "Enter a number" }
+    // Temperatures are numeric(4,1) in the DB: allow at most one decimal place, otherwise
+    // Postgres rounds (26.04 → 26.0) and the order check can fail after saving.
+    // BigDecimal also rejects "NaN", "Infinity" and "28d", which toDoubleOrNull accepts.
+    fun dbl(name: String, v: String): Double? {
+        val d = v.trim().toBigDecimalOrNull()
+        when {
+            d == null -> e[name] = "Enter a number"
+            d.stripTrailingZeros().scale() > 1 -> e[name] = "Use at most 1 decimal place"
+            else -> return d.toDouble()
+        }
+        return null
+    }
     fun int(name: String, v: String) = v.trim().toIntOrNull().also { if (it == null) e[name] = "Enter a whole number" }
 
     val tOn = dbl("tempOnC", f.tempOnC)
@@ -169,7 +191,7 @@ fun validate(f: SettingsForm): Validation {
 // ---------- history ----------
 
 fun describeEvent(kind: String, channel: Int?, source: String?, details: JsonObject?): String {
-    val name = (details?.get("name") as? JsonPrimitive)?.content ?: channel?.let { "Relay $it" } ?: ""
+    val name = (details?.get("name") as? JsonPrimitive)?.content ?: channel?.let { "Relay $it" } ?: "Relay"
     fun flag(key: String) = (details?.get(key) as? JsonPrimitive)?.booleanOrNull
     return when (kind) {
         "relay_on" -> "$name switched ON"
