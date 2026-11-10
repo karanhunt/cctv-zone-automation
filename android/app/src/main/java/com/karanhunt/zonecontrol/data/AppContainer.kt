@@ -24,8 +24,11 @@ import kotlinx.serialization.json.Json
 /** Manual dependency container (no DI framework — keep it simple). */
 class AppContainer(private val context: Context) {
 
+    /** HTTPS only, except debug builds may use http:// for a local `supabase start` stack. */
     val isConfigured: Boolean =
-        BuildConfig.SUPABASE_URL.startsWith("https://") && BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
+        (BuildConfig.SUPABASE_URL.startsWith("https://") ||
+            (BuildConfig.DEBUG && BuildConfig.SUPABASE_URL.startsWith("http://"))) &&
+            BuildConfig.SUPABASE_ANON_KEY.isNotBlank()
 
     /** Anon key + user login only. The service-role key never ships in the app (rule 9). */
     val supabase: SupabaseClient by lazy {

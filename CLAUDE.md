@@ -53,6 +53,12 @@ supabase functions deploy esp32-sync --no-verify-jwt
 supabase functions deploy vision-sync --no-verify-jwt
 python scripts/gen_device_key.py esp32             # prints key + UPDATE for key_hash (also: vision)
 python supabase/tests/smoke_test.py                # needs SUPABASE_URL, ESP32_DEVICE_KEY, VISION_DEVICE_KEY
+python scripts/simulate_devices.py sim.json        # fake ESP32 + vision worker (same env vars); edit sim.json live
+
+# Supabase — local stack in Docker (works now; Docker Desktop running)
+npx supabase@3.0.0 start -x imgproxy,storage-api,logflare,vector,supavisor   # API http://127.0.0.1:54321, applies migrations + seed
+npx supabase@3.0.0 status                          # local URLs + demo keys;  npx supabase@3.0.0 stop
+# local test user/device keys: supabase/.env.local-test (gitignored)
 
 # Vision worker
 cd vision && python -m venv .venv && .venv\Scripts\activate
@@ -78,6 +84,10 @@ export JAVA_HOME="$(cygpath -w "$HOME/.android-dev/jdk17")"   # Git Bash; PowerS
 #                                        supabase.anonKey=<anon public key>   (blank → app shows "App not configured")
 cd android && ./gradlew assembleDebug              # → app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest                        # JVM tests for domain/Logic.kt (LogicTest.kt)
+# Emulator (AVD "zonecontrol", Android 37 x86_64, WHPX); adb = sdk\platform-tools\adb.exe
+%USERPROFILE%\.android-dev\sdk\emulator\emulator.exe -avd zonecontrol
+adb install -r app\build\outputs\apk\debug\app-debug.apk
+adb reverse tcp:54321 tcp:54321                    # local stack: use supabase.url=http://127.0.0.1:54321 (debug builds only)
 ```
 
 Platform is Windows. Scripts should work in PowerShell or be written in Python.
