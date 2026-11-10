@@ -417,6 +417,28 @@ class LogicTest {
         assertEquals("something_new", describeEvent("something_new", null, null, null))
     }
 
+    // ---------- friendlyError ----------
+
+    @Test fun friendlyError_maps_auth_codes_to_plain_words() {
+        assertEquals("Wrong email or password.", friendlyError("invalid_credentials", "AuthRestException"))
+        assertEquals("Wrong email or password.", friendlyError("Invalid login credentials\nURL: …", null))
+        assertEquals("This email is not confirmed yet. Ask the admin to confirm it.", friendlyError("email_not_confirmed", null))
+        assertEquals("Too many attempts. Wait a minute and try again.", friendlyError("over_request_rate_limit", null))
+    }
+
+    @Test fun friendlyError_network_problems() {
+        assertEquals("Can't reach the server. Check the internet connection.",
+            friendlyError("Request timeout has expired [url=https://x.supabase.co/auth/v1/token]", null))
+        assertEquals("Can't reach the server. Check the internet connection.",
+            friendlyError("Unable to resolve host \"x.supabase.co\"", "UnknownHostException"))
+    }
+
+    @Test fun friendlyError_other_messages_first_line_and_blank_fallback() {
+        assertEquals("new row violates check constraint", friendlyError("new row violates check constraint\nDETAIL: …", null))
+        assertEquals("Something went wrong (IOException)", friendlyError(null, "IOException"))
+        assertEquals("Something went wrong (unknown error)", friendlyError("  ", null))
+    }
+
     @Test fun sourceLabel_maps_every_db_source() {
         assertEquals("Wall switch", sourceLabel("manual"))
         assertEquals("Automation", sourceLabel("auto"))

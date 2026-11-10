@@ -204,6 +204,19 @@ fun describeEvent(kind: String, channel: Int?, source: String?, details: JsonObj
     }
 }
 
+/** Error text for the UI: Supabase Auth codes → plain words, otherwise the first line of the message. */
+fun friendlyError(message: String?, type: String?): String {
+    val msg = message?.lineSequence()?.firstOrNull()?.trim()?.take(200)
+    return when {
+        msg.isNullOrBlank() -> "Something went wrong (${type ?: "unknown error"})"
+        "invalid_credentials" in msg || "Invalid login credentials" in msg -> "Wrong email or password."
+        "email_not_confirmed" in msg -> "This email is not confirmed yet. Ask the admin to confirm it."
+        "over_request_rate_limit" in msg || "rate limit" in msg.lowercase() -> "Too many attempts. Wait a minute and try again."
+        "timeout" in msg.lowercase() || "Unable to resolve host" in msg -> "Can't reach the server. Check the internet connection."
+        else -> msg
+    }
+}
+
 fun sourceLabel(source: String?): String = when (source) {
     "manual" -> "Wall switch"
     "auto" -> "Automation"

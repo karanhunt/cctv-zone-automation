@@ -18,6 +18,7 @@ import com.karanhunt.zonecontrol.data.Zone
 import com.karanhunt.zonecontrol.domain.SettingsForm
 import com.karanhunt.zonecontrol.domain.Validation
 import com.karanhunt.zonecontrol.domain.canRemoteControl
+import com.karanhunt.zonecontrol.domain.friendlyError
 import com.karanhunt.zonecontrol.domain.validate
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
@@ -36,10 +37,7 @@ import kotlinx.coroutines.launch
 import java.time.Duration
 import java.time.Instant
 
-private fun friendly(e: Throwable): String {
-    val msg = e.message?.lineSequence()?.firstOrNull()?.take(200)
-    return if (msg.isNullOrBlank()) "Something went wrong (${e::class.simpleName})" else msg
-}
+private fun friendly(e: Throwable): String = friendlyError(e.message, e::class.simpleName)
 
 // ---------------- auth (FR-A1) ----------------
 
