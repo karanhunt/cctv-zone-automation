@@ -105,7 +105,8 @@ cctv-zone-automation/
 
 **Done when:** the PC plays the live substream in VLC and the URL is saved (in a password manager, not the repo).
 
-### [ ] P0.4 Create the Supabase project
+### [x] P0.4 Create the Supabase project
+> _Status 2026-11-10:_ Project "smart automation" (ref `beqglpaodicxntonjxmd`, ap-south-1). CLI logged in and `supabase link` works; `supabase/.temp` is gitignored. Device keys in `supabase/.env.project`, `vision/.env`, `firmware/include/secrets.h` (all gitignored) — copy them to the team password manager.
 - Create the project (region closest to India, e.g. Mumbai).
 - Install Supabase CLI; `supabase init` in the repo; `supabase link`.
 - Store the project URL, anon key and service-role key in a team password manager.
@@ -116,8 +117,9 @@ cctv-zone-automation/
 
 ## Phase 1 — Database
 
-### [~] P1.1 Create the tables
+### [x] P1.1 Create the tables
 > _Status 2026-11-05:_ Migrations written (`0001_init.sql` … `0004_realtime.sql`) and verified against PGlite (`supabase/tests/db`, 26 checks). **Left:** `supabase db push` to the real project (needs P0.4).
+> _Status 2026-11-10:_ `supabase db push --remote --include-seed` applied `0001`–`0004` + seed; 8 tables in `public`.
 - Write `supabase/migrations/0001_init.sql` with all tables in PRD §11.
 - Add check constraints: `channel between 1 and 8`, `key in ('A','B','C','D')`, `kind` values, settings validation (PRD §8.5).
 - Defaults from PRD §8.5 on `room_settings`.
@@ -126,6 +128,7 @@ cctv-zone-automation/
 
 ### [~] P1.2 Security (RLS)
 > _Status 2026-11-05:_ RLS + column grants written and checked in PGlite (member read/update `remote_on`, no `actual_on`, no other room, no `key_hash`). **Left:** repeat with a real test user.
+> _Status 2026-11-10:_ Pushed to the project. **Left:** the member checks with a real test user (dashboard → Authentication → Users, then the `room_members` insert).
 - Enable RLS on every table.
 - Policy: a user can `select` rows whose `room_id` is in their `room_members` rows.
 - Column grants: `authenticated` may `update` only `relays.remote_on` and the settings columns of `room_settings`. No insert/delete for app users.
@@ -133,8 +136,9 @@ cctv-zone-automation/
 
 **Done when:** with a test user you can read your room and update `remote_on`, but cannot update `actual_on`, cannot read another room, and cannot read `key_hash`.
 
-### [~] P1.3 Triggers
+### [x] P1.3 Triggers
 > _Status 2026-11-05:_ Triggers written and checked in PGlite. **Left:** confirm in the real SQL editor.
+> _Status 2026-11-10:_ Checked on the project: automation off copied `auto_on` → `remote_on` and logged `automation_toggled` + `remote_changed` (source `system`).
 - **Automation-off copy** (PRD K8): when `room_settings.automation_enabled` changes true → false, set `remote_on = auto_on` for all relays of that room.
 - **Event logs**: trigger on `relays.remote_on` change → `event_logs` (`source='app'`, `user_id=auth.uid()`); trigger on `room_settings` change → `automation_toggled` / `settings_changed`.
 
@@ -142,6 +146,7 @@ cctv-zone-automation/
 
 ### [~] P1.4 Seed data
 > _Status 2026-11-05:_ `seed.sql` + `scripts/gen_device_key.py` written. Devices are seeded with an `unset:` hash and can't authenticate until a key is set. **Left:** run on the project, set keys, add the test user.
+> _Status 2026-11-10:_ Room, 4 zones, 8 relays, 2 devices exist; both device keys set (hashes only). **Left:** add the test user as a member.
 - `supabase/seed.sql`: 1 room, its settings row, 4 zones, 8 relays (names + `kind` + `zone_key` per PRD §7), 2 devices (`esp32`, `vision`).
 - Device keys: generate 2 random 32-char keys locally; store only `encode(digest(key,'sha256'),'hex')` in `key_hash`. Keys go in the password manager.
 - Create one test user in Auth and add to `room_members`.
@@ -150,6 +155,7 @@ cctv-zone-automation/
 
 ### [~] P1.5 Enable Realtime
 > _Status 2026-11-05:_ `0004_realtime.sql` written. **Left:** check in the Realtime inspector.
+> _Status 2026-11-10:_ Realtime worked end to end on the local stack (zones/relays update in the app without refresh, see `docs/testing/2026-11-10-app-emulator-local-supabase.md`). **Left:** same check on the project once the test user exists.
 - Add `relays`, `zones`, `room_settings` to the `supabase_realtime` publication.
 
 **Done when:** changing a relay row in the SQL editor shows up in the Realtime inspector.
@@ -158,15 +164,17 @@ cctv-zone-automation/
 
 ## Phase 2 — Edge Functions
 
-### [~] P2.1 Shared device authentication
+### [x] P2.1 Shared device authentication
 > _Status 2026-11-05:_ `_shared/device_auth.ts` written; type-checks with `deno check`. `last_seen_at` is written by each function together with `last_report` (one update). **Left:** deploy + wrong-key check.
+> _Status 2026-11-10:_ Deployed; wrong key → `401 {"error":{"code":"INVALID_DEVICE_KEY",...}}`.
 - `functions/_shared/device_auth.ts`: read `x-device-key`, SHA-256 it, look up `devices` with the service-role client, check `kind`, update `last_seen_at`. Return the device (with `room_id`) or a `401`.
 - Set `verify_jwt = false` for both functions in `config.toml`.
 
 **Done when:** a request with a wrong key gets `401 {"error":{"code":"INVALID_DEVICE_KEY",...}}`.
 
-### [~] P2.2 `esp32-sync`
+### [x] P2.2 `esp32-sync`
 > _Status 2026-11-05:_ Written; logic unit-tested. **Left:** deploy + curl/smoke test.
+> _Status 2026-11-10:_ Deployed; returns `target[8]`; with automation off, `remote_on` for channel 3 appeared in `target` on the next call.
 Logic (see Appendix A.1):
 1. Authenticate (`kind = esp32`); validate body (8 booleans in `manual` and `actual`, numbers or null for sensors).
 2. Save the body to `devices.last_report`.
@@ -176,8 +184,9 @@ Logic (see Appendix A.1):
 
 **Done when:** a curl call returns the correct `target`; changing `remote_on` with automation off changes `target` on the next call.
 
-### [~] P2.3 `vision-sync`
+### [x] P2.3 `vision-sync`
 > _Status 2026-11-05:_ Written; logic unit-tested. **Left:** deploy + smoke test.
+> _Status 2026-11-10:_ Deployed; zones and `auto_on` updated on the project, response has settings + sensors.
 1. Authenticate (`kind = vision`); validate body.
 2. Save `camera_ok` and `fps` to `devices.last_report`.
 3. If `camera_ok`: upsert the 4 `zones` rows (only if changed) and update `relays.auto_on` (only if changed).
@@ -185,8 +194,9 @@ Logic (see Appendix A.1):
 
 **Done when:** a curl call updates the zones and `auto_on` in the dashboard and returns settings + sensors.
 
-### [~] P2.4 Test scripts
+### [x] P2.4 Test scripts
 > _Status 2026-11-05:_ `supabase/tests/logic_test.ts` (13 tests, `deno test` or `node --test`) and `supabase/tests/smoke_test.py` (Python instead of `.sh`, because the team is on Windows). **Left:** run the smoke test against the deployed functions.
+> _Status 2026-11-10:_ `smoke_test.py` 11/11 against the deployed functions; `logic_test.ts` 13/13.
 - `supabase/tests/esp32-sync.sh` and `vision-sync.sh` (curl with example bodies from PRD §12).
 - Unit-test the `target` function: `automation ? auto : remote`.
 
@@ -215,6 +225,7 @@ Logic (see Appendix A.1):
 
 ### [~] P3.3 Android project + login
 > _Status 2026-11-06:_ `android/` project written (AGP 9.5, Kotlin 2.4, Compose BOM, supabase-kt 3.9 with auth/postgrest/realtime, minSdk 26, MVVM); `./gradlew assembleDebug` builds `app-debug.apk`. URL + anon key come from `local.properties` → `BuildConfig`; with blank keys the app shows "App not configured". Email/password login with saved session + logout. **Left:** fill `local.properties` and run T01 on a phone against the real project (needs P0.4).
+> _Status 2026-11-10:_ App built against the project (publishable key) reaches it: wrong login → "Wrong email or password." Full app flow passed on the emulator against the local stack (T01 etc.). **Left:** T01 with the real test user.
 - New Android Studio project: Kotlin, Jetpack Compose, Material 3, min SDK 26.
 - Add supabase-kt (BOM + `auth-kt`, `postgrest-kt`, `realtime-kt`) and a Ktor Android engine. Pin versions in `libs.versions.toml`.
 - Supabase URL + **anon key** in `local.properties` → `BuildConfig` (not committed).
