@@ -39,6 +39,7 @@ import java.util.Locale
 fun HistoryScreen(vm: HistoryViewModel, online: Boolean) {
     val s by vm.state.collectAsStateWithLifecycle()
 
+    LaunchedEffect(Unit) { vm.reload() }   // fresh events each time the tab is opened (P7.4)
     LaunchedEffect(online) { if (online && s.error != null) vm.reload() }
 
     when {

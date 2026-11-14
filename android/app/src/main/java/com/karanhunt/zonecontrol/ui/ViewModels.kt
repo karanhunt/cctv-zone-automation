@@ -261,11 +261,12 @@ class HistoryViewModel(private val repo: RoomRepository, private val roomId: Str
     private val _state = MutableStateFlow(HistoryState())
     val state: StateFlow<HistoryState> = _state.asStateFlow()
 
-    init { reload() }
-
+    // No init load: HistoryScreen calls reload() every time the tab is opened, so new
+    // events show up (the ViewModel outlives tab switches). The full-screen spinner is
+    // only for the first load; later refreshes keep the current list on screen.
     fun reload() {
         viewModelScope.launch {
-            _state.update { it.copy(loading = true, error = null) }
+            _state.update { it.copy(loading = it.events.isEmpty(), error = null) }
             try {
                 coroutineScope {
                     val events = async { repo.events(roomId, 0, PAGE) }
