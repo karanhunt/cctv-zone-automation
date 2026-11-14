@@ -12,6 +12,7 @@
 #include "config.h"
 #include "root_ca.h"
 #include "state.h"
+#include "wifi_setup.h"
 
 #if __has_include("secrets.h")
 #include "secrets.h"
@@ -23,23 +24,43 @@ static const char* kUrl = SUPABASE_URL "/functions/v1/esp32-sync";
 
 static WiFiClientSecure tls;
 static uint32_t wifiDownSince = 0;
+static uint32_t seenCredsVersion = 0;
+static volatile int lastHttpCode = 0;  // 0 = no attempt yet; <0 = network/TLS error
+
+int cloudLastHttpCode() { return lastHttpCode; }
+
+// Wi-Fi name/password come from the setup page (saved in NVS), see wifi_setup.h.
+static bool beginWifi() {
+  WifiCreds c;
+  if (!wifiCredsGet(&c)) return false;
+  WiFi.begin(c.ssid, c.pass[0] ? c.pass : nullptr);
+  return true;
+}
 
 static void ensureWifi() {
+  uint32_t now = millis();
+  uint32_t v = wifiCredsVersion();
+  if (v != seenCredsVersion) {  // saved or forgotten on the setup page → use the new one
+    seenCredsVersion = v;
+    WiFi.disconnect(false);     // station only; the setup access point stays up
+    wifiDownSince = now;
+    beginWifi();
+    return;
+  }
   if (WiFi.status() == WL_CONNECTED) {
     wifiDownSince = 0;
     return;
   }
-  uint32_t now = millis();
   if (wifiDownSince == 0) {
     wifiDownSince = now;
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    beginWifi();
     return;
   }
   // Auto-reconnect usually handles it; if not, start over every WIFI_RETRY_MS.
   if (core::elapsed(now, wifiDownSince) >= WIFI_RETRY_MS) {
     Serial.println("[wifi] still down, reconnecting");
-    WiFi.disconnect();
-    WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+    WiFi.disconnect(false);
+    beginWifi();
     wifiDownSince = now;
   }
 }
@@ -76,6 +97,7 @@ static void syncOnce() {
   http.addHeader("content-type", "application/json");
   http.addHeader("x-device-key", ESP32_DEVICE_KEY);
   int code = http.POST((uint8_t*)body, len);
+  lastHttpCode = code;
   if (code != 200) {
     // 401 = wrong key, 400 = bad body, <0 = network/TLS error. Keep the last target.
     Serial.printf("[sync] HTTP %d\n", code);
@@ -115,10 +137,9 @@ static void cloudTask(void*) {
 
 void cloudBegin() {
   tls.setCACert(ROOT_CA_PEM);  // certificate validation (PRD §13.4)
-  WiFi.mode(WIFI_STA);
-  WiFi.persistent(false);
-  WiFi.setAutoReconnect(true);
-  WiFi.begin(WIFI_SSID, WIFI_PASSWORD);
+  // Wi-Fi mode and credentials are set up by wifiSetupBegin(), which runs first.
+  seenCredsVersion = wifiCredsVersion();
+  beginWifi();
   wifiDownSince = millis();
   // Core 0, below the Wi-Fi stack's priority; the Arduino loop runs on core 1.
   xTaskCreatePinnedToCore(cloudTask, "cloud", 8192, nullptr, 1, nullptr, 0);

@@ -57,4 +57,33 @@ bool mhz19Parse(const uint8_t frame[9], int* ppm);
 // Average of ADC samples, clamped to 0..4095.
 int averageAdc(const int* samples, size_t n);
 
+// ---- Wi-Fi setup page (P4.7)
+// SSID: 1..32 bytes. Password: "" (open network) or 8..63 printable ASCII (WPA2 rule).
+bool wifiSsidValid(const char* ssid);
+bool wifiPasswordValid(const char* pass);
+// The value shipped in secrets.example.h counts as "not set".
+bool wifiSsidIsPlaceholder(const char* ssid);
+
+// Open the setup access point when there is nothing to connect to, when saved Wi-Fi has
+// not connected within `no_wifi_after_ms` of boot, or when the BOOT button was held.
+bool setupPortalWanted(bool have_creds, bool ever_connected, uint32_t since_boot_ms,
+                       uint32_t no_wifi_after_ms, bool button_held);
+
+// Reports true once when the button has been held down for `hold_ms` (wrap-safe).
+class HoldDetector {
+ public:
+  explicit HoldDetector(uint32_t hold_ms) : hold_ms_(hold_ms) {}
+  bool update(bool pressed, uint32_t now_ms);
+
+ private:
+  uint32_t hold_ms_;
+  bool down_ = false;
+  bool fired_ = false;
+  uint32_t since_ = 0;
+};
+
+// Escapes & < > " ' for HTML (SSIDs from nearby networks are untrusted text).
+// Writes a NUL-terminated string; returns false if `out` was too small (output is cut).
+bool htmlEscape(const char* in, char* out, size_t out_size);
+
 }  // namespace core

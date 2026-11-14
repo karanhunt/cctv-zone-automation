@@ -25,6 +25,8 @@ vision/debug_frames/
 # PlatformIO / firmware
 firmware/.pio/
 firmware/.vscode/
+# built firmware images contain the device key
+firmware/dist/
 
 # Android
 android/.gradle/

@@ -4,3 +4,6 @@
 // HTTPS can block for seconds, so it runs apart from the main loop — wall switches
 // never wait for the network (rule 2, FR-E6).
 void cloudBegin();
+
+// Last HTTP status from esp32-sync (0 = none yet, <0 = network/TLS error). For the setup page.
+int cloudLastHttpCode();

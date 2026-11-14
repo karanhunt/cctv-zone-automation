@@ -119,6 +119,61 @@ void test_adc_average() {
   TEST_ASSERT_EQUAL(-1, averageAdc(s, 0));
 }
 
+// ---- Wi-Fi setup page (P4.7)
+
+void test_wifi_ssid_and_password_rules() {
+  TEST_ASSERT_TRUE(wifiSsidValid("Classroom"));
+  TEST_ASSERT_FALSE(wifiSsidValid(""));
+  TEST_ASSERT_TRUE(wifiSsidValid("12345678901234567890123456789012"));    // 32
+  TEST_ASSERT_FALSE(wifiSsidValid("123456789012345678901234567890123"));  // 33
+  TEST_ASSERT_TRUE(wifiPasswordValid(""));          // open network
+  TEST_ASSERT_FALSE(wifiPasswordValid("1234567"));  // WPA2 needs 8+
+  TEST_ASSERT_TRUE(wifiPasswordValid("12345678"));
+  TEST_ASSERT_TRUE(wifiPasswordValid("123456789012345678901234567890123456789012345678901234567890123"));    // 63
+  TEST_ASSERT_FALSE(wifiPasswordValid("1234567890123456789012345678901234567890123456789012345678901234"));  // 64
+  TEST_ASSERT_FALSE(wifiPasswordValid("abc\tdefgh"));  // control character
+}
+
+void test_wifi_placeholder_ssid_counts_as_unset() {
+  TEST_ASSERT_TRUE(wifiSsidIsPlaceholder("your-wifi-name"));
+  TEST_ASSERT_TRUE(wifiSsidIsPlaceholder(""));
+  TEST_ASSERT_FALSE(wifiSsidIsPlaceholder("your-wifi-name2"));
+  TEST_ASSERT_FALSE(wifiSsidIsPlaceholder("HomeNet"));
+}
+
+void test_setup_portal_when_wanted() {
+  const uint32_t AFTER = 120000;
+  TEST_ASSERT_TRUE(setupPortalWanted(false, false, 0, AFTER, false));        // nothing saved
+  TEST_ASSERT_FALSE(setupPortalWanted(true, false, 60000, AFTER, false));    // still trying
+  TEST_ASSERT_TRUE(setupPortalWanted(true, false, 120000, AFTER, false));    // wrong password?
+  TEST_ASSERT_FALSE(setupPortalWanted(true, true, 999999, AFTER, false));    // worked once: just reconnect
+  TEST_ASSERT_TRUE(setupPortalWanted(true, true, 999999, AFTER, true));      // BOOT held
+}
+
+void test_hold_detector_fires_once_after_hold() {
+  HoldDetector h(3000);
+  TEST_ASSERT_FALSE(h.update(true, 1000));
+  TEST_ASSERT_FALSE(h.update(true, 3999));
+  TEST_ASSERT_TRUE(h.update(true, 4000));
+  TEST_ASSERT_FALSE(h.update(true, 9000));   // only once per press
+  TEST_ASSERT_FALSE(h.update(false, 9100));  // released
+  TEST_ASSERT_FALSE(h.update(true, 9200));
+  TEST_ASSERT_FALSE(h.update(false, 9300));  // short press does nothing
+  TEST_ASSERT_FALSE(h.update(true, 0xFFFFFF00u));
+  TEST_ASSERT_TRUE(h.update(true, 0xFFFFFF00u + 3000u));  // wraps past 2^32
+}
+
+void test_html_escape() {
+  char out[64];
+  TEST_ASSERT_TRUE(htmlEscape("<b>\"Lab\" & 'X'</b>", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("&lt;b&gt;&quot;Lab&quot; &amp; &#39;X&#39;&lt;/b&gt;", out);
+  char small[6];
+  TEST_ASSERT_FALSE(htmlEscape("a&b", small, sizeof(small)));  // "a&amp;b" does not fit
+  TEST_ASSERT_EQUAL_STRING("a", small);
+  TEST_ASSERT_TRUE(htmlEscape("", out, sizeof(out)));
+  TEST_ASSERT_EQUAL_STRING("", out);
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_priority_table_PRD_8_1);
@@ -135,5 +190,10 @@ int main() {
   RUN_TEST(test_mhz19_parse_valid_frame);
   RUN_TEST(test_mhz19_rejects_bad_checksum_and_header);
   RUN_TEST(test_adc_average);
+  RUN_TEST(test_wifi_ssid_and_password_rules);
+  RUN_TEST(test_wifi_placeholder_ssid_counts_as_unset);
+  RUN_TEST(test_setup_portal_when_wanted);
+  RUN_TEST(test_hold_detector_fires_once_after_hold);
+  RUN_TEST(test_html_escape);
   return UNITY_END();
 }

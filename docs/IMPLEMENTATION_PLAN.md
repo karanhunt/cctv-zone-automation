@@ -290,6 +290,13 @@ Logic (see Appendix A.1):
 
 ---
 
+### [~] P4.7 Wi-Fi setup page (added 2026-11-14 at the team's request)
+> _Status 2026-11-14:_ `src/wifi_setup.cpp`: Wi-Fi name/password saved in NVS from a page served by the ESP32 on its own WPA2 access point `ZoneControl-Setup` (password `SETUP_AP_PASSWORD` in `secrets.h`) at `http://192.168.4.1`, with status (Wi-Fi, Supabase sync, 8 relays). Opens when no Wi-Fi is saved, when saved Wi-Fi hasn't connected 2 min after boot, or when BOOT is held 3 s; closes when online and idle 3 min. Runs on core 0, so switches never wait (rule 2). Pure parts in `lib/core` with 5 native tests (24 total). Builds (flash 75.7 %). **Left:** run checklist A2 on the board.
+- The device key stays in `secrets.h` (not editable on the page); `WIFI_SSID` in `secrets.h` is only a fallback.
+- SSIDs from nearby networks are HTML-escaped; the saved password is never shown.
+
+**Done when:** a fresh board joins the classroom Wi-Fi from the setup page, survives a power cut without the page, and a wrong password re-opens the page (`docs/testing/hardware-checklist.md` A2).
+
 ## Phase 5 — Vision (Python on the PC)
 
 Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`

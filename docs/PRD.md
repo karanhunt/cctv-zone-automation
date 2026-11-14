@@ -206,7 +206,7 @@ Validation: `temp_off_c < temp_on_c`, `co2_off_ppm < co2_on_ppm`, `light_on_belo
 | FR-E5 | Set each relay to `manual_on OR target`. Only write a pin when its value changes. |
 | FR-E6 | Wall switches update relays immediately (< 100 ms), without waiting for the network. |
 | FR-E7 | If sync fails: keep the last `target`; after 30 s mark offline (status LED); keep retrying; reconnect Wi-Fi automatically. |
-| FR-E8 | Device key and Wi-Fi credentials in `secrets.h` (never committed). |
+| FR-E8 | Device key in `secrets.h` (never committed). Wi-Fi name/password are set on the ESP32's own setup page (WPA2 access point, saved in NVS; decided 2026-11-14), with `secrets.h` as a fallback. |
 
 ### Cloud (Supabase)
 

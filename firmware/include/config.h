@@ -35,5 +35,12 @@ static const bool SWITCH_INTERNAL_PULLUP[8] = {true, true, true, true, false, fa
 #define OFFLINE_AFTER_MS 30000    // FR-E7: no successful sync for 30 s → offline
 #define WIFI_RETRY_MS 30000       // force a fresh Wi-Fi connect if down this long
 
+// ---- Wi-Fi setup page (P4.7, see src/wifi_setup.h)
+#define SETUP_AP_SSID "ZoneControl-Setup"
+#define BOOT_BUTTON_PIN 0               // the board's BOOT button (LOW when pressed)
+#define BOOT_HOLD_MS 3000               // hold BOOT this long to open the setup page
+#define WIFI_SETUP_AFTER_MS 120000UL    // saved Wi-Fi not connected 2 min after boot → open it
+#define SETUP_IDLE_CLOSE_MS 180000UL    // close once connected and the page is idle 3 min
+
 // ---- Watchdog: reboot if the loop or the sync task hangs
 #define WATCHDOG_TIMEOUT_S 20

@@ -15,6 +15,7 @@
 #include "sensors.h"
 #include "state.h"
 #include "switches.h"
+#include "wifi_setup.h"
 
 SharedState g_state;
 portMUX_TYPE g_mux = portMUX_INITIALIZER_UNLOCKED;
@@ -60,6 +61,7 @@ void setup() {
   esp_task_wdt_init(WATCHDOG_TIMEOUT_S, true);  // reboot if the loop or sync task hangs
   esp_task_wdt_add(NULL);
 
+  wifiSetupBegin();  // loads saved Wi-Fi; opens the setup page if needed (P4.7)
   cloudBegin();
 }
 
