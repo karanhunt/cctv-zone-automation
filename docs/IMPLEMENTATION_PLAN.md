@@ -155,9 +155,10 @@ cctv-zone-automation/
 
 **Done when:** the room, 4 zones, 8 relays and 2 devices exist and the test user is a member.
 
-### [~] P1.5 Enable Realtime
+### [x] P1.5 Enable Realtime
 > _Status 2026-11-05:_ `0004_realtime.sql` written. **Left:** check in the Realtime inspector.
 > _Status 2026-11-10:_ Realtime worked end to end on the local stack (zones/relays update in the app without refresh, see `docs/testing/2026-11-10-app-emulator-local-supabase.md`). **Left:** same check on the project once the test user exists.
+> _Status 2026-11-14:_ Realtime on the project: zone and relay changes reach the app without refresh (`docs/testing/2026-11-14-app-emulator-live-project.md`).
 - Add `relays`, `zones`, `room_settings` to the `supabase_realtime` publication.
 
 **Done when:** changing a relay row in the SQL editor shows up in the Realtime inspector.
@@ -225,9 +226,10 @@ Logic (see Appendix A.1):
 
 **Done when:** changing `remote_on` for channel 1 in the dashboard (automation off) switches relay 1 within 5 s, and `actual_on` updates.
 
-### [~] P3.3 Android project + login
+### [x] P3.3 Android project + login
 > _Status 2026-11-06:_ `android/` project written (AGP 9.5, Kotlin 2.4, Compose BOM, supabase-kt 3.9 with auth/postgrest/realtime, minSdk 26, MVVM); `./gradlew assembleDebug` builds `app-debug.apk`. URL + anon key come from `local.properties` → `BuildConfig`; with blank keys the app shows "App not configured". Email/password login with saved session + logout. **Left:** fill `local.properties` and run T01 on a phone against the real project (needs P0.4).
 > _Status 2026-11-10:_ App built against the project (publishable key) reaches it: wrong login → "Wrong email or password." Full app flow passed on the emulator against the local stack (T01 etc.). **Left:** T01 with the real test user.
+> _Status 2026-11-14:_ T01 on the live project: test user logs in, stays logged in after force-stop (`docs/testing/2026-11-14-app-emulator-live-project.md`); logout checked on the local stack.
 - New Android Studio project: Kotlin, Jetpack Compose, Material 3, min SDK 26.
 - Add supabase-kt (BOM + `auth-kt`, `postgrest-kt`, `realtime-kt`) and a Ktor Android engine. Pin versions in `libs.versions.toml`.
 - Supabase URL + **anon key** in `local.properties` → `BuildConfig` (not committed).
@@ -237,6 +239,7 @@ Logic (see Appendix A.1):
 
 ### [~] P3.4 Android: one relay card
 > _Status 2026-11-06:_ Done as part of the full Appliances screen (P7.2): every card shows requested + actual, ON/OFF updates `remote_on`, Realtime on `relays`. **Left:** the milestone check (T03 for channel 1) on a phone with the board and the real project.
+> _Status 2026-11-14:_ Fan 1 ON from the app → Actual ON without refresh on the live project with a simulated ESP32. **Left:** the relay click with the board.
 - Screen showing relay 1: requested (`remote_on`), actual (`actual_on`), ON/OFF button that updates `remote_on`.
 - Subscribe to Realtime changes on `relays` for the room.
 
@@ -369,6 +372,7 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ### [~] P7.1 Dashboard
 > _Status 2026-11-06:_ Written + builds: device chips (15 s online window, 10 s refresh), automation switch, 2×2 zone grid via Realtime, sensors with "Sensor fault" on `null`. Status logic (`isOnline`, `cameraStatus`, `sensorsFrom`) unit-tested incl. T10, T14, T18 (`LogicTest.kt`, 51 tests). **Left:** zone tile + T10 against the real worker and project.
+> _Status 2026-11-14:_ Live project: chips, Realtime zone tiles, "Camera offline" (simulated) all work. **Left:** unplug the real camera (T10).
 - Device status chips (ESP32 / Vision worker / Camera — online if `last_seen_at` < 15 s; refresh every 10 s).
 - Automation switch (updates `room_settings.automation_enabled`).
 - 2×2 zone grid (occupied colour + person count) via Realtime.
@@ -378,6 +382,7 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ### [~] P7.2 Appliances screen
 > _Status 2026-11-06:_ Written + builds: 8 cards with requested/actual/source and "Pending…" (> 5 s); buttons only when automation is off. `requested`/`source`/`isPending`/`canRemoteControl` unit-tested incl. T04, T05, FR-A4. **Left:** T03, T04, T16 on the real setup.
+> _Status 2026-11-14:_ Live project (simulated ESP32): T03 ch 1, T04/T05, T16 pass. **Left:** all 8 channels with the board.
 - 8 cards: name, requested, actual, source label (*Manual ON* / *Auto* / *Remote*), "Pending…" if requested ≠ actual for > 5 s.
 - ON/OFF buttons enabled only when automation is off.
 
@@ -385,12 +390,14 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ### [~] P7.3 Settings screen
 > _Status 2026-11-06:_ Written + builds. `validate` unit-tested against every §8.5 rule and the DB check constraints (boundaries; temperatures limited to 1 decimal to match `numeric(4,1)`; NaN/Infinity rejected). DB errors are shown. **Left:** change `vacant_off_s` in the app and watch the worker use it.
+> _Status 2026-11-14:_ Live project: app saves `vacant_off_s`; next `vision-sync` reply carries the new value. **Left:** watch the real worker use it.
 - Edit the PRD §8.5 values with the same validation rules; show DB errors clearly.
 
 **Done when:** changing `vacant_off_s` in the app changes how long the worker waits.
 
-### [~] P7.4 History screen
+### [x] P7.4 History screen
 > _Status 2026-11-06:_ Written + builds: paged `event_logs` + 24 h sensor chart; times in Asia/Kolkata. `formatTime` / `describeEvent` unit-tested. **Left:** switch a relay on the real setup and see it in history.
+> _Status 2026-11-14:_ Live project: relay switches and settings changes appear with source + IST time. Fixed: History was loaded only once per app run; now reloads each time the tab opens (`docs/testing/2026-11-14-app-emulator-live-project.md`).
 - `event_logs` list (newest first, paged) + 24 h line chart of temperature / CO₂ / light from `sensor_readings`.
 
 **Done when:** switching a relay appears in history with source and time (shown in Asia/Kolkata).

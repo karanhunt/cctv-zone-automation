@@ -85,7 +85,7 @@ export JAVA_HOME="$(cygpath -w "$HOME/.android-dev/jdk17")"   # Git Bash; PowerS
 cd android && ./gradlew assembleDebug              # → app/build/outputs/apk/debug/app-debug.apk
 ./gradlew testDebugUnitTest                        # JVM tests for domain/Logic.kt (LogicTest.kt)
 # Emulator (AVD "zonecontrol", Android 37 x86_64, WHPX); adb = sdk\platform-tools\adb.exe
-%USERPROFILE%\.android-dev\sdk\emulator\emulator.exe -avd zonecontrol
+%USERPROFILE%\.android-dev\sdk\emulator\emulator.exe -avd zonecontrol -dns-server 8.8.8.8,1.1.1.1   # default emulator DNS fails for *.supabase.co here; don't close the window (✕ shuts it down)
 adb install -r app\build\outputs\apk\debug\app-debug.apk
 adb reverse tcp:54321 tcp:54321                    # local stack: use supabase.url=http://127.0.0.1:54321 (debug builds only)
 ```
