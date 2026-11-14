@@ -158,4 +158,5 @@ Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the 
 - Repo: github.com/karanhunt/cctv-zone-automation (private).
 - Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), the whole vision worker (Phases 5–6), the ESP32 firmware (P3.1–P3.2, Phase 4; builds, 19 native tests), and the Android app (P3.3–P3.4, Phase 7; `assembleDebug` builds, 54 JVM logic tests; tested on the emulator against a local stack). See the stage notes in the plan; most are `[~]` because their "Done when" needs the real project or hardware.
 - Supabase project "smart automation" (`beqglpaodicxntonjxmd`, Mumbai) is linked; migrations, seed and both Edge Functions are deployed (smoke test 11/11). Device keys are in gitignored `supabase/.env.project`, `vision/.env`, `firmware/include/secrets.h`.
-- Waiting on: a test user in the project (then add it to `room_members`); camera RTSP URL (P0.3); relay trigger level (P0.2) and the board — see PRD §17.
+- Test user exists and is in `room_members`; RLS checked on the project (P1.2). Security checks that don't need hardware are done (P8.2, `docs/testing/security.md`).
+- Waiting on: camera RTSP URL (P0.3); relay trigger level (P0.2) and the board — see PRD §17.

@@ -126,9 +126,10 @@ cctv-zone-automation/
 
 **Done when:** `supabase db push` succeeds and all 8 tables appear in the dashboard.
 
-### [~] P1.2 Security (RLS)
+### [x] P1.2 Security (RLS)
 > _Status 2026-11-05:_ RLS + column grants written and checked in PGlite (member read/update `remote_on`, no `actual_on`, no other room, no `key_hash`). **Left:** repeat with a real test user.
 > _Status 2026-11-10:_ Pushed to the project. **Left:** the member checks with a real test user (dashboard → Authentication → Users, then the `room_members` insert).
+> _Status 2026-11-10 (later):_ Checked on the project as the test user (SQL with `role authenticated` + the user's JWT claims, rolled back): sees only its room (a second room was hidden), 8 relays, 4 zones; can update `remote_on` and settings; `actual_on`, `key_hash`, inserting relays and deleting events → `42501` denied.
 - Enable RLS on every table.
 - Policy: a user can `select` rows whose `room_id` is in their `room_members` rows.
 - Column grants: `authenticated` may `update` only `relays.remote_on` and the settings columns of `room_settings`. No insert/delete for app users.
@@ -144,9 +145,10 @@ cctv-zone-automation/
 
 **Done when:** toggling automation off in the SQL editor copies the values and writes an event row.
 
-### [~] P1.4 Seed data
+### [x] P1.4 Seed data
 > _Status 2026-11-05:_ `seed.sql` + `scripts/gen_device_key.py` written. Devices are seeded with an `unset:` hash and can't authenticate until a key is set. **Left:** run on the project, set keys, add the test user.
 > _Status 2026-11-10:_ Room, 4 zones, 8 relays, 2 devices exist; both device keys set (hashes only). **Left:** add the test user as a member.
+> _Status 2026-11-10 (later):_ Test user added to `room_members`.
 - `supabase/seed.sql`: 1 room, its settings row, 4 zones, 8 relays (names + `kind` + `zone_key` per PRD §7), 2 devices (`esp32`, `vision`).
 - Device keys: generate 2 random 32-char keys locally; store only `encode(digest(key,'sha256'),'hex')` in `key_hash`. Keys go in the password manager.
 - Create one test user in Auth and add to `room_members`.
@@ -408,7 +410,8 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 **Done when:** all pass, or each failure has a fix or a written reason.
 
-### [ ] P8.2 Security check
+### [~] P8.2 Security check
+> _Status 2026-11-12:_ Checked on the project from the PC, recorded in `docs/testing/security.md`: T13 (401 / 403), anon key denied on all tables, T02 at DB level (non-member sees and changes nothing), no service-role key in the repo, git history, APK or firmware. **Left:** T02 in the app with a second real user; wrong-CA test on the ESP32.
 - T02 with a second user; T13 with a wrong key.
 - Search the repo, the APK and the firmware for the service-role key → must not be found.
 - Confirm ESP32 rejects a wrong certificate (temporarily use a wrong CA).
