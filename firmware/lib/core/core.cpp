@@ -129,6 +129,54 @@ bool HoldDetector::update(bool pressed, uint32_t now_ms) {
   return false;
 }
 
+// Next normalised character of a Wi-Fi name: lower-case ASCII, curly quotes -> '\''.
+static char nextLoose(const char*& p) {
+  unsigned char c = (unsigned char)*p;
+  if (c == 0xE2 && (unsigned char)p[1] == 0x80 &&
+      ((unsigned char)p[2] == 0x98 || (unsigned char)p[2] == 0x99)) {  // U+2018 / U+2019
+    p += 3;
+    return '\'';
+  }
+  if (c == 0xCA && (unsigned char)p[1] == 0xBC) {  // U+02BC modifier apostrophe
+    p += 2;
+    return '\'';
+  }
+  p++;
+  if (c == '`') return '\'';
+  if (c >= 'A' && c <= 'Z') return (char)(c - 'A' + 'a');
+  return (char)c;
+}
+
+static void trimSpaces(const char*& start, const char*& end) {
+  while (start < end && *start == ' ') start++;
+  while (end > start && end[-1] == ' ') end--;
+}
+
+bool ssidLooseEqual(const char* a, const char* b) {
+  if (!a || !b) return false;
+  const char* ae = a + cstrLen(a);
+  const char* be = b + cstrLen(b);
+  trimSpaces(a, ae);
+  trimSpaces(b, be);
+  if (a == ae || b == be) return false;
+  while (a < ae && b < be) {
+    if (nextLoose(a) != nextLoose(b)) return false;
+  }
+  return a == ae && b == be;
+}
+
+const char* wifiReasonText(int reason) {
+  switch (reason) {
+    case 0: return "";
+    case 201: return "network not found (ESP32 sees only 2.4 GHz Wi-Fi)";
+    case 2: case 15: case 202: case 204: return "wrong password (or WPA3-only network)";
+    case 203: return "router refused the connection";
+    case 8: return "disconnected by the ESP32";
+    case 200: case 3: case 4: return "lost the signal";
+    default: return "could not connect";
+  }
+}
+
 bool htmlEscape(const char* in, char* out, size_t out_size) {
   if (out_size == 0) return false;
   size_t o = 0;

@@ -24,6 +24,10 @@ void wifiSetupBegin();
 // Copies the Wi-Fi to use; false if none is saved.
 bool wifiCredsGet(WifiCreds* out);
 
+// The fallback network built into the firmware (WIFI_SSID in secrets.h), if it is set and
+// differs from the saved one. The cloud task alternates between the two when one fails.
+bool wifiFallbackGet(WifiCreds* out);
+
 // Increments whenever Wi-Fi is saved or forgotten, so the cloud task can reconnect.
 uint32_t wifiCredsVersion();
 

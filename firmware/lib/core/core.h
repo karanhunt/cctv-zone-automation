@@ -82,6 +82,14 @@ class HoldDetector {
   uint32_t since_ = 0;
 };
 
+// Wi-Fi names typed by hand often differ from the real one only in case, spaces at the
+// ends, or a straight vs curly apostrophe (iPhone: a curly apostrophe, U+2019). True if a and b
+// are the same name apart from that.
+bool ssidLooseEqual(const char* a, const char* b);
+
+// Plain-language text for an ESP-IDF Wi-Fi disconnect reason (wifi_err_reason_t).
+const char* wifiReasonText(int reason);
+
 // Escapes & < > " ' for HTML (SSIDs from nearby networks are untrusted text).
 // Writes a NUL-terminated string; returns false if `out` was too small (output is cut).
 bool htmlEscape(const char* in, char* out, size_t out_size);

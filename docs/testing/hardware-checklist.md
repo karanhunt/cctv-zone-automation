@@ -49,8 +49,11 @@ it contains the ESP32's device key). Rebuild it any time with the commands in `C
    `firmware/include/secrets.h` (gitignored — keep it with the team).
 2. The setup page opens by itself; if not, open **http://192.168.4.1** in the browser.
    (Phone may warn "no internet" — choose *stay connected*.)
-3. Pick your network from the list, type its password, **Save and connect**.
-   The ESP32 only supports **2.4 GHz** Wi-Fi (not 5 GHz-only networks).
+3. Pick your network **from the list** (only networks the ESP32 can see are listed), type its password, **Save and connect**.
+   The ESP32 only supports **2.4 GHz** Wi-Fi. A 5 GHz-only network (e.g. a hotspot on channel 149) never appears and gives
+   "network not found". iPhone hotspot: Settings → Personal Hotspot → **Maximize Compatibility** ON. Android hotspot: band **2.4 GHz**.
+   If the page shows a reason under *not connected*, it tells you what to fix (not found / wrong password).
+   A built-in fallback network (`WIFI_SSID`/`WIFI_PASSWORD` in `secrets.h`) is tried every other 30 s.
 4. Reload after ~15 s: *Wi-Fi connected* with an IP, *Supabase syncing*.
    The page turns itself off ~3 minutes after that. To open it again later: hold **BOOT** for 3 s.
 
@@ -110,3 +113,12 @@ For the load, the relay's own LED + click is enough; optionally switch a 5 V LED
 | T10 / T18 / T06–T09 | vision worker + camera running | see `docs/PRD.md` §15 |
 
 Full pin map: `docs/wiring.md`.
+
+---
+
+## Log
+
+| Date | Step | Observed | Result |
+|---|---|---|---|
+| 2026-11-14 | A1 flash | ESP32-D0WD-V3 on COM3 (had to free COM3 from a Bluetooth serial port); boot log OK | pass |
+| 2026-11-14 | A2 setup page | page opens; `kilo` (5 GHz-only) and a mistyped iPhone name → "network not found"; after the name-matching fix it joined `Vishal’s iPhone` (172.20.10.4, RSSI −81) and `esp32-sync` succeeds | pass |

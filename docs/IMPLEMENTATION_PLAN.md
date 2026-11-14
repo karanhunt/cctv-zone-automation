@@ -221,6 +221,7 @@ Logic (see Appendix A.1):
 
 ### [~] P3.2 ESP32 → `esp32-sync`
 > _Status 2026-11-05:_ HTTPS sync task (core 0) with CA validation written; builds. **Left:** needs deployed functions + `secrets.h`, then the dashboard test.
+> _Status 2026-11-14:_ Real board syncs with the deployed `esp32-sync` over HTTPS with CA validation. **Left:** relay 1 wired → the dashboard/app test.
 - Connect to Wi-Fi; `WiFiClientSecure` with the Supabase root CA certificate; `HTTPClient` POST every 2 s.
 - Send fixed sensor values for now; apply `target[0]` to relay 1; report `actual[0]`.
 
@@ -292,6 +293,7 @@ Logic (see Appendix A.1):
 
 ### [~] P4.7 Wi-Fi setup page (added 2026-11-14 at the team's request)
 > _Status 2026-11-14:_ `src/wifi_setup.cpp`: Wi-Fi name/password saved in NVS from a page served by the ESP32 on its own WPA2 access point `ZoneControl-Setup` (password `SETUP_AP_PASSWORD` in `secrets.h`) at `http://192.168.4.1`, with status (Wi-Fi, Supabase sync, 8 relays). Opens when no Wi-Fi is saved, when saved Wi-Fi hasn't connected 2 min after boot, or when BOOT is held 3 s; closes when online and idle 3 min. Runs on core 0, so switches never wait (rule 2). Pure parts in `lib/core` with 5 native tests (24 total). Builds (flash 75.7 %). **Left:** run checklist A2 on the board.
+> _Status 2026-11-14 (board):_ Flashed on the real ESP32 (ESP32-D0WD-V3, COM3). Setup page opens; first saves failed: `kilo` is 5 GHz-only (ESP32 is 2.4 GHz-only) and the typed `Vishal's iphone` didn't match the hotspot `Vishal’s iPhone`. Added: disconnect reason on the page and in the log, built-in fallback network from `secrets.h` (alternates every 30 s), and name matching that ignores case/curly apostrophe (uses the exact nearby name). Result: connected to the iPhone hotspot and `esp32-sync` succeeds (`devices.last_seen_at` live). 26 native tests. **Left:** power-cut and wrong-password checks (checklist A2).
 - The device key stays in `secrets.h` (not editable on the page); `WIFI_SSID` in `secrets.h` is only a fallback.
 - SSIDs from nearby networks are HTML-escaped; the saved password is never shown.
 

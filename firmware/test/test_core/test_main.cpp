@@ -174,6 +174,24 @@ void test_html_escape() {
   TEST_ASSERT_EQUAL_STRING("", out);
 }
 
+void test_wifi_reason_text() {
+  TEST_ASSERT_EQUAL_STRING("", wifiReasonText(0));
+  TEST_ASSERT_EQUAL_STRING("network not found (ESP32 sees only 2.4 GHz Wi-Fi)", wifiReasonText(201));
+  TEST_ASSERT_EQUAL_STRING("wrong password (or WPA3-only network)", wifiReasonText(15));
+  TEST_ASSERT_EQUAL_STRING("wrong password (or WPA3-only network)", wifiReasonText(202));
+  TEST_ASSERT_EQUAL_STRING("could not connect", wifiReasonText(999));
+}
+
+void test_ssid_loose_equal() {
+  TEST_ASSERT_TRUE(ssidLooseEqual("Vishal's iphone", "Vishal\xE2\x80\x99s iPhone"));  // curly apostrophe + case
+  TEST_ASSERT_TRUE(ssidLooseEqual(" kilo ", "KILO"));
+  TEST_ASSERT_TRUE(ssidLooseEqual("Lab", "Lab"));
+  TEST_ASSERT_FALSE(ssidLooseEqual("kilo", "kilo2"));
+  TEST_ASSERT_FALSE(ssidLooseEqual("kilo", "kil"));
+  TEST_ASSERT_FALSE(ssidLooseEqual("", ""));
+  TEST_ASSERT_FALSE(ssidLooseEqual("Vishals iPhone", "Vishal's iPhone"));  // a missing character still differs
+}
+
 int main() {
   UNITY_BEGIN();
   RUN_TEST(test_priority_table_PRD_8_1);
@@ -195,5 +213,7 @@ int main() {
   RUN_TEST(test_setup_portal_when_wanted);
   RUN_TEST(test_hold_detector_fires_once_after_hold);
   RUN_TEST(test_html_escape);
+  RUN_TEST(test_wifi_reason_text);
+  RUN_TEST(test_ssid_loose_equal);
   return UNITY_END();
 }

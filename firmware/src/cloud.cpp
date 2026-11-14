@@ -27,12 +27,57 @@ static uint32_t wifiDownSince = 0;
 static uint32_t seenCredsVersion = 0;
 static volatile int lastHttpCode = 0;  // 0 = no attempt yet; <0 = network/TLS error
 
-int cloudLastHttpCode() { return lastHttpCode; }
+static volatile int lastReason = 0;  // last disconnect reason (wifi_err_reason_t)
+static bool notFound[2] = {false, false};  // [0] saved, [1] built-in: last try was "network not found"
+static bool useFallback = false;     // alternate saved <-> built-in network on failure
+static char trying[33] = "";
 
-// Wi-Fi name/password come from the setup page (saved in NVS), see wifi_setup.h.
+int cloudLastHttpCode() { return lastHttpCode; }
+int cloudWifiLastReason() { return lastReason; }
+String cloudWifiTrying() { return String(trying); }
+
+static void onWifiEvent(WiFiEvent_t event, WiFiEventInfo_t info) {
+  if (event == ARDUINO_EVENT_WIFI_STA_DISCONNECTED) {
+    int r = info.wifi_sta_disconnected.reason;
+    if (r == 201) notFound[useFallback ? 1 : 0] = true;
+    if (r != lastReason) Serial.printf("[wifi] %s: %s (reason %d)\n", trying, core::wifiReasonText(r), r);
+    lastReason = r;
+  } else if (event == ARDUINO_EVENT_WIFI_STA_GOT_IP) {
+    lastReason = 0;
+    Serial.printf("[wifi] connected to %s, IP %s\n", trying, WiFi.localIP().toString().c_str());
+  }
+}
+
+// Saved network (setup page, NVS) first; the built-in one from secrets.h as a fallback.
 static bool beginWifi() {
   WifiCreds c;
-  if (!wifiCredsGet(&c)) return false;
+  bool have = useFallback ? wifiFallbackGet(&c) : wifiCredsGet(&c);
+  if (!have) {
+    useFallback = !useFallback;
+    have = useFallback ? wifiFallbackGet(&c) : wifiCredsGet(&c);
+  }
+  if (!have) {
+    trying[0] = 0;
+    return false;
+  }
+  if (notFound[useFallback ? 1 : 0]) {
+    // Typed name not seen last time: look for the same name with other case/apostrophe.
+    notFound[useFallback ? 1 : 0] = false;
+    int n = WiFi.scanNetworks();  // blocking ~2-4 s, on core 0 only
+    for (int i = 0; i < n; i++) {
+      String real = WiFi.SSID(i);
+      if (real == c.ssid) break;
+      if (core::ssidLooseEqual(c.ssid, real.c_str())) {
+        Serial.printf("[wifi] using the exact name \"%s\" for \"%s\"\n", real.c_str(), c.ssid);
+        strncpy(c.ssid, real.c_str(), sizeof(c.ssid) - 1);
+        break;
+      }
+    }
+    if (n >= 0) WiFi.scanDelete();
+  }
+  strncpy(trying, c.ssid, sizeof(trying) - 1);
+  lastReason = 0;
+  Serial.printf("[wifi] connecting to %s%s\n", c.ssid, useFallback ? " (built-in fallback)" : "");
   WiFi.begin(c.ssid, c.pass[0] ? c.pass : nullptr);
   return true;
 }
@@ -43,6 +88,7 @@ static void ensureWifi() {
   if (v != seenCredsVersion) {  // saved or forgotten on the setup page → use the new one
     seenCredsVersion = v;
     WiFi.disconnect(false);     // station only; the setup access point stays up
+    useFallback = false;        // try the newly saved network first
     wifiDownSince = now;
     beginWifi();
     return;
@@ -58,8 +104,9 @@ static void ensureWifi() {
   }
   // Auto-reconnect usually handles it; if not, start over every WIFI_RETRY_MS.
   if (core::elapsed(now, wifiDownSince) >= WIFI_RETRY_MS) {
-    Serial.println("[wifi] still down, reconnecting");
+    Serial.println("[wifi] still down, trying the other network");
     WiFi.disconnect(false);
+    useFallback = !useFallback;
     beginWifi();
     wifiDownSince = now;
   }
@@ -138,6 +185,7 @@ static void cloudTask(void*) {
 void cloudBegin() {
   tls.setCACert(ROOT_CA_PEM);  // certificate validation (PRD §13.4)
   // Wi-Fi mode and credentials are set up by wifiSetupBegin(), which runs first.
+  WiFi.onEvent(onWifiEvent);
   seenCredsVersion = wifiCredsVersion();
   beginWifi();
   wifiDownSince = millis();

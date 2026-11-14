@@ -77,7 +77,7 @@ pio run -t upload && pio device monitor            # flash + serial log (needs t
 python %USERPROFILE%\.platformio\packages\tool-esptoolpy\esptool.py --chip esp32 merge_bin -o dist/zonecontrol-esp32-full.bin --flash_mode dio --flash_freq 40m --flash_size 4MB 0x1000 .pio/build/esp32dev/bootloader.bin 0x8000 .pio/build/esp32dev/partitions.bin 0xe000 %USERPROFILE%\.platformio\packages\framework-arduinoespressif32\tools\partitions\boot_app0.bin 0x10000 .pio/build/esp32dev/firmware.bin
 esptool.py --chip esp32 -p COMx -b 460800 write_flash 0x0 dist\zonecontrol-esp32-full.bin   # in ESP-IDF PowerShell
 # Wi-Fi: join "ZoneControl-Setup" (password SETUP_AP_PASSWORD) → http://192.168.4.1; hold BOOT 3 s to reopen. Steps: docs/testing/hardware-checklist.md
-pio test -e native                                 # pure-logic tests (24); on Windows needs MinGW gcc on PATH:
+pio test -e native                                 # pure-logic tests (26); on Windows needs MinGW gcc on PATH:
 #   pio pkg install -g -t platformio/toolchain-gccmingw32  → add %USERPROFILE%\.platformio\packages\toolchain-gccmingw32\bin to PATH
 python tools/make_root_ca.py                       # regenerate include/root_ca.h (needs certifi + openssl)
 

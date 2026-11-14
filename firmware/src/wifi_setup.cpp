@@ -51,6 +51,24 @@ static void setCreds(const char* ssid, const char* pass, bool have) {
   portEXIT_CRITICAL(&s_mux);
 }
 
+static bool fallbackValid() {
+  return !core::wifiSsidIsPlaceholder(WIFI_SSID) && core::wifiSsidValid(WIFI_SSID) &&
+         core::wifiPasswordValid(WIFI_PASSWORD);
+}
+
+bool wifiFallbackGet(WifiCreds* out) {
+  if (!fallbackValid()) return false;
+  WifiCreds primary;
+  if (wifiCredsGet(&primary) && strcmp(primary.ssid, WIFI_SSID) == 0 &&
+      strcmp(primary.pass, WIFI_PASSWORD) == 0) {
+    return false;  // same as the saved one
+  }
+  memset(out, 0, sizeof(*out));
+  strncpy(out->ssid, WIFI_SSID, sizeof(out->ssid) - 1);
+  strncpy(out->pass, WIFI_PASSWORD, sizeof(out->pass) - 1);
+  return true;
+}
+
 static void loadCreds() {
   Preferences p;
   String ssid, pass;
@@ -62,9 +80,9 @@ static void loadCreds() {
   if (core::wifiSsidValid(ssid.c_str())) {
     setCreds(ssid.c_str(), pass.c_str(), true);
     Serial.printf("[wifi] saved network: %s\n", ssid.c_str());
-  } else if (!core::wifiSsidIsPlaceholder(WIFI_SSID) && core::wifiSsidValid(WIFI_SSID)) {
-    setCreds(WIFI_SSID, WIFI_PASSWORD, true);  // fallback from secrets.h
-    Serial.printf("[wifi] using secrets.h network: %s\n", WIFI_SSID);
+  } else if (fallbackValid()) {
+    setCreds(WIFI_SSID, WIFI_PASSWORD, true);  // only the built-in network
+    Serial.printf("[wifi] using built-in network: %s\n", WIFI_SSID);
   } else {
     setCreds("", "", false);
     Serial.println("[wifi] no Wi-Fi saved yet");
@@ -134,8 +152,15 @@ static String statusCard() {
     h += "<tr><td>Wi-Fi</td><td><span class=ok>connected</span> &middot; " + WiFi.localIP().toString() +
          " &middot; " + String(WiFi.RSSI()) + " dBm</td></tr>";
   } else {
-    h += "<tr><td>Wi-Fi</td><td><span class=bad>not connected</span></td></tr>";
+    h += "<tr><td>Wi-Fi</td><td><span class=bad>not connected</span>";
+    String trying = cloudWifiTrying();
+    if (trying.length()) h += " &middot; trying " + esc(trying.c_str());
+    const char* why = core::wifiReasonText(cloudWifiLastReason());
+    if (why[0]) h += "<br><b>" + String(why) + "</b>";
+    h += "</td></tr>";
   }
+  WifiCreds fb;
+  if (wifiFallbackGet(&fb)) h += "<tr><td>Built-in fallback</td><td>" + esc(fb.ssid) + "</td></tr>";
 
   bool everOk;
   uint32_t lastOk;
@@ -173,6 +198,9 @@ static String statusCard() {
 
 static String wifiForm() {
   String h = "<div class=card><h2 style='margin-top:0'>Wi-Fi network</h2><form method=post action=/save>";
+  h += "<small>The ESP32 works only with <b>2.4 GHz</b> Wi-Fi. Phone hotspot: turn on "
+       "<i>Extend compatibility</i> / <i>Maximize compatibility</i> or pick the 2.4 GHz band. "
+       "The list below shows the networks the ESP32 can see.</small><br>";
   h += "<label>Network name (SSID)</label><input name=ssid list=nets maxlength=32 required autocomplete=off>";
   h += "<datalist id=nets>";
   int n = WiFi.scanComplete();
@@ -221,12 +249,26 @@ static void handleSave() {
     sendPage("<span class=bad>Password must be empty (open network) or 8&ndash;63 characters.</span>");
     return;
   }
+  String note;
+  int n = WiFi.scanComplete();
+  bool exact = false;
+  for (int i = 0; i < n; i++) {
+    if (WiFi.SSID(i) == ssid) exact = true;
+  }
+  for (int i = 0; i < n && !exact; i++) {
+    String real = WiFi.SSID(i);
+    if (core::ssidLooseEqual(ssid.c_str(), real.c_str())) {
+      note = "Using the exact name <b>" + esc(real.c_str()) + "</b>. ";
+      ssid = real;
+      break;
+    }
+  }
   if (!saveCreds(ssid.c_str(), pass.c_str())) {
     sendPage("<span class=bad>Could not save to flash. Try again.</span>");
     return;
   }
   Serial.printf("[setup] saved Wi-Fi: %s\n", ssid.c_str());
-  sendPage("<span class=ok>Saved.</span> Connecting to <b>" + esc(ssid.c_str()) +
+  sendPage("<span class=ok>Saved.</span> " + note + "Connecting to <b>" + esc(ssid.c_str()) +
            "</b>&hellip; reload this page in about 15 s to see the result.");
 }
 
