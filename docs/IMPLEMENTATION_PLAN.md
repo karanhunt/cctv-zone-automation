@@ -445,6 +445,22 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ---
 
+## Phase 10 — Windows setup app (added 2026-11-22)
+
+### [~] P10.1 Editable zone → relay assignment
+> _Status 2026-11-22:_ Migration `0005`, Edge Function `vision-config`, `vision-sync` returns `relays`; deployed; logic 18/18, DB 31/31, smoke 11/11. Live: IN1 moved to zone D → worker `auto 01101110` → real ESP32 `actual 01101110`; defaults restored.
+
+### [~] P10.2 Free-shape zones
+> _Status 2026-11-22:_ Any number of corners, unused zones allowed (`zones.py`).
+
+### [~] P10.3 Camera shift correction
+> _Status 2026-11-22:_ `align.py` (ORB features in `zones_ref.npz`, no image). Fails → hold at once, 3 fails → `camera_moved` (Android shows "Camera moved"). Dark/blank frames are skipped. **Left:** check at night with the real CCTV (IR mode).
+
+### [~] P10.4 Setup app + .exe
+> _Status 2026-11-22:_ `vision/app.py` (Camera / Zones / Relays / Run tabs), driven end to end on this PC (video source, zones, test detection, relay save to the live server, worker start). `build_exe.py` → `dist/ZoneControl` (184 MB, zip 80 MB, ONNX via OpenCV, no PyTorch); packaged worker tested (4 fps, zones A–C). 124 vision tests. **Left:** install on the CCTV server PC with the real recorder.
+
+---
+
 ## Phase 9 — Evaluation & demo
 
 ### [ ] P9.1 Detection accuracy

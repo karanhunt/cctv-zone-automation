@@ -71,6 +71,8 @@ class Camera:
         self._seq = 0
         self._stop = threading.Event()
         self._thread = threading.Thread(target=self._run, name="camera", daemon=True)
+        # A video file (demos/tests) plays at its own speed and loops, like a live camera.
+        self._file = isinstance(source, str) and os.path.isfile(source)
 
     def start(self) -> Camera:
         self._thread.start()
@@ -114,10 +116,23 @@ class Camera:
             self._stop.wait(self._reconnect_s)
 
     def _read_until_failure(self, cap: Capture) -> None:
+        period = 0.0
+        if self._file:
+            import cv2
+
+            fps = cap.get(cv2.CAP_PROP_FPS) or 10.0
+            period = 1.0 / max(1.0, min(fps, 60.0))
         while not self._stop.is_set():
             ok, image = cap.read()
+            if (not ok or image is None) and self._file:
+                import cv2
+
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)  # loop the file
+                ok, image = cap.read()
             if not ok or image is None:
                 return
+            if period:
+                self._stop.wait(period)
             with self._lock:
                 self._seq += 1
                 self._latest = Frame(image, self._clock(), self._seq)

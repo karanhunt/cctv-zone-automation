@@ -5,12 +5,15 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 from zones import Zones, parse_zones
 
-HERE = Path(__file__).resolve().parent
+# Data folder (.env, zones.json, logs): next to the .exe when packaged (P10.4), else vision/.
+HERE = (Path(sys.executable).resolve().parent if getattr(sys, "frozen", False)
+        else Path(__file__).resolve().parent)
 ZONES_PATH = HERE / "zones.json"
 ZONES_REF_PATH = HERE / "zones_ref.npz"  # alignment features (numbers only), P10.3
 

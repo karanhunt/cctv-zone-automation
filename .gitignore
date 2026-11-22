@@ -25,6 +25,9 @@ vision/debug_frames/
 vision/zones.json
 vision/zones_ref.npz
 vision/app_settings.json
+# packaged Windows app (build_exe.py)
+vision/build/
+vision/dist/
 
 # PlatformIO / firmware
 firmware/.pio/

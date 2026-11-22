@@ -5,6 +5,7 @@ keypoint positions + descriptors (numbers only — no picture is saved, rule 8) 
 `zones_ref.npz`. The worker compares the live frame with them every CHECK_EVERY_S:
 
 - small shift / rotation  → the zone polygons are moved with the estimated transform;
+- a picture too dark/blank to judge (night, lights off) is skipped, not counted;
 - a check fails → `holding`: the worker stops updating occupancy at once (rule 5) and
   re-checks every RECHECK_S;
 - FAILS_BEFORE_MOVED failures in a row → `moved`: reported as camera_ok=false,
@@ -129,7 +130,7 @@ def estimate(ref: Reference, image: Any) -> tuple[Affine | None, int]:
 
     cur = features(image)
     if cur is None:
-        return None, 0
+        return None, -1  # too dark / blank to judge (night, lights off, covered): not a failure
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
     pairs = matcher.knnMatch(ref.descriptors, cur.descriptors, k=2)
     good = [m for m, *rest in pairs if rest and m.distance < RATIO * rest[0].distance]
@@ -180,6 +181,8 @@ class ZoneAligner:
             return
         m, n = (estimator or self.estimator)(self.ref, image)
         self.last_inliers = n
+        if n < 0:
+            return  # can't tell from this picture; keep the current state
         if m is not None and acceptable(m):
             self.fails = 0
             self.moved = False

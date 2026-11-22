@@ -103,3 +103,44 @@ class VisionCloud:
         except (ValueError, TypeError) as e:
             log.warning("vision-sync: bad response (%s)", e)
             return None
+
+
+class VisionConfigClient:
+    """P10.1 — read/set the zone → relay assignment (Edge Function vision-config)."""
+
+    def __init__(self, supabase_url: str, device_key: str, session: _Session | None = None,
+                 timeout_s: float = 10.0) -> None:
+        if session is None:
+            import requests
+
+            session = requests.Session()
+        self._url = supabase_url.rstrip("/") + "/functions/v1/vision-config"
+        self._headers = {"x-device-key": device_key, "content-type": "application/json"}
+        self._session = session
+        self._timeout = timeout_s
+
+    def _call(self, body: dict[str, object]) -> list[dict[str, object]]:
+        """Raises RuntimeError with a message for the user on any failure."""
+        try:
+            resp = self._session.post(self._url, json=body, headers=self._headers, timeout=self._timeout)
+        except Exception as e:
+            raise RuntimeError(f"can't reach the server ({type(e).__name__}) — check the internet") from None
+        try:
+            data = resp.json()
+        except Exception:
+            raise RuntimeError(f"server answered HTTP {resp.status_code}") from None
+        if resp.status_code != 200:
+            err = data.get("error", {}) if isinstance(data, dict) else {}
+            if err.get("code") in ("INVALID_DEVICE_KEY", "MISSING_DEVICE_KEY"):
+                raise RuntimeError("the device key is wrong — check VISION_DEVICE_KEY")
+            raise RuntimeError(err.get("message") or f"server answered HTTP {resp.status_code}")
+        relays = data.get("relays") if isinstance(data, dict) else None
+        if not isinstance(relays, list):
+            raise RuntimeError("unexpected answer from the server")
+        return relays
+
+    def get(self) -> list[dict[str, object]]:
+        return self._call({})
+
+    def set(self, relays: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
+        return self._call({"relays": [dict(r) for r in relays]})

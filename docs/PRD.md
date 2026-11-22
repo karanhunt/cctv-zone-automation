@@ -99,7 +99,7 @@ Everything is **state, not commands**. Nobody sends "toggle". Re-sending the sam
 | K6 | Wall switch is two-state: ON forces the appliance ON; OFF hands control back to the system. | Matches the original project report. |
 | K7 | Missing data never means "empty room". Camera/sensor/network failures **hold the last state** and show a warning. | Avoids switching off lights on people. |
 | K8 | Turning automation OFF copies current `auto_on` into `remote_on`. | Switching modes never causes a sudden physical change. |
-| K9 | Zone → relay mapping is fixed (table in §7). Zone polygons are calibrated and stored on the PC. | Simple; mapping only changes with rewiring. |
+| K9 | ~~Fixed mapping~~ → **changed 2026-11-22:** zones (any shape, A–D, may be unused) are drawn and each relay is assigned a zone (or none), name and kind in the Windows setup app (`vision/app.py`), stored in `relays` via `vision-config`. The §7 table is the default. Small camera shifts are corrected (ORB features, no image saved); a big move holds state and reports "Camera moved". | Real classrooms differ; re-calibration without code changes. |
 
 ## 7. Zones and relay mapping
 

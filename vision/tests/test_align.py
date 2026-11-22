@@ -138,3 +138,18 @@ def test_reference_saves_numbers_only(tmp_path):
     assert back.points.shape == ref.points.shape and back.descriptors.dtype == np.uint8
     with np.load(p) as d:
         assert set(d.files) == {"points", "descriptors"}  # no image stored (rule 8)
+
+
+
+def test_dark_or_blank_picture_is_not_a_failure():
+    al = ZoneAligner(ZONES, Reference(None, None))
+    est = FakeEstimator([(None, -1)] * 5)
+    for i in range(5):
+        al.check(None, i * 60, est)
+    assert al.fails == 0 and not al.holding and not al.moved
+
+
+def test_real_blank_frame_returns_cannot_tell():
+    ref = features(scene())
+    grey = np.full((360, 640, 3), 128, dtype=np.uint8)
+    assert estimate(ref, grey) == (None, -1)

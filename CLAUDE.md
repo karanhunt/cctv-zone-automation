@@ -24,7 +24,7 @@ CCTV ──RTSP──▶ vision/ (Python on PC) ──vision-sync──▶ Supab
 Each relay row has `remote_on` (app), `auto_on` (Python), `manual_on` (wall switch), `actual_on` (ESP32 report).
 `target = automation_enabled ? auto_on : remote_on` (computed in `esp32-sync`), and the ESP32 sets **`relay = manual_on OR target`**.
 
-Zone mapping (fixed): A → relays 1 (fan) + 5 (light), B → 2 + 6, C → 3 + 7, D → 4 + 8.
+Zone mapping: default A → relays 1 (fan) + 5 (light), B → 2 + 6, C → 3 + 7, D → 4 + 8; editable per relay in the Windows setup app (P10, `vision-config`).
 
 ## Repository layout
 
@@ -67,6 +67,8 @@ pytest
 pip install -r requirements.txt                    # full worker (OpenCV, YOLO; downloads yolov8n.pt on first run)
 python calibrate.py [--source 0]                   # draw zones → zones.json (webcam/file for trying it)
 python main.py --debug [--source 0] [--offline]    # run with preview window; --offline skips Supabase
+python app.py                                      # Windows setup app: camera, zones, relays, run (P10)
+python build_exe.py                                # → dist/ZoneControl (exe + zip); needs pip install pyinstaller and yolov8n.onnx
 # as a service (admin PowerShell, once): powershell -ExecutionPolicy Bypass -File vision\service\install_task.ps1
 
 # Firmware (pip install --user platformio; then `pio` = `python -m platformio`)
