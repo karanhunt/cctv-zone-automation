@@ -222,6 +222,7 @@ Logic (see Appendix A.1):
 ### [~] P3.2 ESP32 → `esp32-sync`
 > _Status 2026-11-05:_ HTTPS sync task (core 0) with CA validation written; builds. **Left:** needs deployed functions + `secrets.h`, then the dashboard test.
 > _Status 2026-11-14:_ Real board syncs with the deployed `esp32-sync` over HTTPS with CA validation. **Left:** relay 1 wired → the dashboard/app test.
+> _Status 2026-11-22:_ Real board: `auto_on` from the worker reached relay 1 through `esp32-sync` and back as `actual_on` (`docs/testing/2026-11-22-camera-to-relay.md`).
 - Connect to Wi-Fi; `WiFiClientSecure` with the Supabase root CA certificate; `HTTPClient` POST every 2 s.
 - Send fixed sensor values for now; apply `target[0]` to relay 1; report `actual[0]`.
 
@@ -307,6 +308,7 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ### [~] P5.1 Camera reader — `camera.py`
 > _Status 2026-11-05:_ `camera.py` with tests (fake capture: latest frame only, reconnect, stale → not ok). **Left:** real RTSP: < 1 s lag, recovery after unplugging.
+> _Status 2026-11-22:_ Logitech C310 via `--source 0`: frames at ~3 fps. Fixed: Windows webcams open with DirectShow (MSMF took ~100 s). **Left:** the CCTV RTSP stream (P0.3).
 - `cv2.VideoCapture(RTSP_URL)` in a **background thread that keeps only the latest frame** (otherwise OpenCV buffers and you process old video).
 - `get_latest()` returns `(frame, timestamp)` or `None`. Reconnect every 5 s on failure. Expose `camera_ok`.
 
@@ -371,6 +373,7 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 
 ### [~] P6.3 Run as a background service
 > _Status 2026-11-05:_ `vision/service/install_task.ps1` (Task Scheduler at boot as SYSTEM) + `run_worker.ps1` (restarts 5 s after exit). **Left:** install on the PC, T18.
+> _Status 2026-11-22:_ End to end on hardware: people video → zones A–C → `auto_on 11101110` → ESP32 relay 1 ON; empty → OFF (`docs/testing/2026-11-22-camera-to-relay.md`). **Left:** T07 live (person leaves), real camera.
 - Run `main.py` at PC startup with auto-restart (NSSM or Windows Task Scheduler "restart on failure"). Log to a rotating file. Disable PC sleep.
 
 **Done when:** killing the process → it is back within 30 s; rebooting the PC → it starts without login actions (T18).

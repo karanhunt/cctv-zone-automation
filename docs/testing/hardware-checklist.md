@@ -122,3 +122,4 @@ Full pin map: `docs/wiring.md`.
 |---|---|---|---|
 | 2026-11-14 | A1 flash | ESP32-D0WD-V3 on COM3 (had to free COM3 from a Bluetooth serial port); boot log OK | pass |
 | 2026-11-14 | A2 setup page | page opens; `kilo` (5 GHz-only) and a mistyped iPhone name → "network not found"; after the name-matching fix it joined `Vishal’s iPhone` (172.20.10.4, RSSI −81) and `esp32-sync` succeeds | pass |
+| 2026-11-22 | A3 + camera | relay on GPIO 18 switched by the camera chain (people video → Zone A → Fan 1 ON; empty → OFF). Hotspot needed Maximize Compatibility; COM3 clashed with Bluetooth. Channels 5–7 read ON with nothing wired (floating GPIO 34/35/39 — add 10 kΩ pull-ups) | pass |
