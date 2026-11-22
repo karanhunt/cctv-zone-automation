@@ -59,6 +59,7 @@ fun DashboardScreen(state: RoomUiState, onAutomation: (Boolean) -> Unit) {
                 when (camera) {
                     CameraStatus.OK -> StatusDot("Camera OK", StatusColors.ok)
                     CameraStatus.CAMERA_OFFLINE -> StatusDot("Camera offline", StatusColors.bad)
+                    CameraStatus.CAMERA_MOVED -> StatusDot("Camera moved", StatusColors.bad)
                     CameraStatus.WORKER_OFFLINE -> StatusDot("Vision worker offline", StatusColors.bad)
                 }
             }
@@ -97,7 +98,9 @@ fun DashboardScreen(state: RoomUiState, onAutomation: (Boolean) -> Unit) {
             }
             if (camera != CameraStatus.OK) {
                 Text(
-                    "Camera data unavailable — zones show the last known state.",
+                    if (camera == CameraStatus.CAMERA_MOVED)
+                        "Camera moved — re-mark the zones in the PC app. Appliances keep their last state."
+                    else "Camera data unavailable — zones show the last known state.",
                     style = MaterialTheme.typography.bodySmall, color = StatusColors.warn,
                 )
             }

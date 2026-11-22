@@ -16,7 +16,8 @@ data class Relay(
     val channel: Int,
     val name: String,
     val kind: String,
-    @SerialName("zone_key") val zoneKey: String,
+    /** null = not controlled by the camera (P10.1: assignment is set on the PC app). */
+    @SerialName("zone_key") val zoneKey: String? = null,
     @SerialName("remote_on") val remoteOn: Boolean,
     @SerialName("auto_on") val autoOn: Boolean,
     @SerialName("manual_on") val manualOn: Boolean,

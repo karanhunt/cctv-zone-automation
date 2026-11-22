@@ -439,6 +439,35 @@ class LogicTest {
         assertEquals("Something went wrong (unknown error)", friendlyError("  ", null))
     }
 
+    // ---------- P10: editable assignment + camera moved ----------
+
+    @Test fun cameraStatus_camera_moved_when_worker_reports_it() {
+        val v = device("vision", ago(2.0), buildJsonObject { put("camera_ok", false); put("camera_moved", true) })
+        assertEquals(CameraStatus.CAMERA_MOVED, cameraStatus(v, now))
+        // camera_ok wins if both are set
+        val ok = device("vision", ago(2.0), buildJsonObject { put("camera_ok", true); put("camera_moved", true) })
+        assertEquals(CameraStatus.OK, cameraStatus(ok, now))
+        // worker offline beats everything
+        assertEquals(CameraStatus.WORKER_OFFLINE, cameraStatus(device("vision", ago(60.0), buildJsonObject { put("camera_moved", true) }), now))
+    }
+
+    @Test fun zoneLabel_handles_unassigned_relays() {
+        assertEquals("Zone B", zoneLabel("B"))
+        assertEquals("No zone", zoneLabel(null))
+        assertEquals("No zone", zoneLabel(""))
+    }
+
+    @Test fun describeEvent_mapping_changed() {
+        assertEquals("Zone and relay assignment changed on the PC", describeEvent("mapping_changed", null, "system", null))
+    }
+
+    @Test fun relay_row_with_null_zone_decodes() {
+        val json = kotlinx.serialization.json.Json { ignoreUnknownKeys = true }
+        val r = json.decodeFromString(Relay.serializer(), """{"room_id":"r","channel":8,"name":"Spare","kind":"light","zone_key":null,
+            "remote_on":false,"auto_on":false,"manual_on":false,"actual_on":false,"updated_at":"2026-11-22T10:00:00+00:00"}""")
+        assertNull(r.zoneKey)
+    }
+
     @Test fun sourceLabel_maps_every_db_source() {
         assertEquals("Wall switch", sourceLabel("manual"))
         assertEquals("Automation", sourceLabel("auto"))

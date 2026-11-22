@@ -25,6 +25,7 @@ import com.karanhunt.zonecontrol.data.Relay
 import com.karanhunt.zonecontrol.domain.Source
 import com.karanhunt.zonecontrol.domain.canRemoteControl
 import com.karanhunt.zonecontrol.domain.isPending
+import com.karanhunt.zonecontrol.domain.zoneLabel
 import com.karanhunt.zonecontrol.domain.requested
 import com.karanhunt.zonecontrol.domain.source
 import com.karanhunt.zonecontrol.ui.theme.StatusColors
@@ -68,7 +69,7 @@ private fun ApplianceCard(relay: Relay, automation: Boolean, pending: Boolean, c
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(relay.name, style = MaterialTheme.typography.titleMedium)
-                    Text("Zone ${relay.zoneKey} · relay ${relay.channel}", style = MaterialTheme.typography.bodySmall)
+                    Text(zoneLabel(relay.zoneKey) + " · relay ${relay.channel}", style = MaterialTheme.typography.bodySmall)
                 }
                 AssistChip(onClick = {}, label = { Text(src.label) })
             }

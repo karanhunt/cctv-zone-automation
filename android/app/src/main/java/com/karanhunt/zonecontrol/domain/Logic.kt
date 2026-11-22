@@ -72,12 +72,17 @@ fun canRemoteControl(settings: RoomSettings?): Boolean = settings != null && !se
 
 // ---------- devices ----------
 
-enum class CameraStatus { OK, CAMERA_OFFLINE, WORKER_OFFLINE }
+enum class CameraStatus { OK, CAMERA_OFFLINE, CAMERA_MOVED, WORKER_OFFLINE }
 
 fun cameraStatus(vision: Device?, now: Instant): CameraStatus {
     if (vision == null || !isOnline(vision.lastSeenAt, now)) return CameraStatus.WORKER_OFFLINE
     val ok = (vision.lastReport?.get("camera_ok") as? JsonPrimitive)?.booleanOrNull
-    return if (ok == true) CameraStatus.OK else CameraStatus.CAMERA_OFFLINE
+    val moved = (vision.lastReport?.get("camera_moved") as? JsonPrimitive)?.booleanOrNull
+    return when {
+        ok == true -> CameraStatus.OK
+        moved == true -> CameraStatus.CAMERA_MOVED  // P10.3: view shifted too far to correct
+        else -> CameraStatus.CAMERA_OFFLINE
+    }
 }
 
 data class SensorSnapshot(
@@ -200,6 +205,7 @@ fun describeEvent(kind: String, channel: Int?, source: String?, details: JsonObj
             if (source == "system") " (automation turned off)" else ""
         "automation_toggled" -> "Automation turned ${if (flag("automation_enabled") == true) "ON" else "OFF"}"
         "settings_changed" -> "Settings changed: " + (details?.keys?.joinToString() ?: "")
+        "mapping_changed" -> "Zone and relay assignment changed on the PC"
         else -> kind
     }
 }
@@ -216,6 +222,9 @@ fun friendlyError(message: String?, type: String?): String {
         else -> msg
     }
 }
+
+/** "Zone A", or "No zone" for a relay the camera does not control (P10.1). */
+fun zoneLabel(zoneKey: String?): String = if (zoneKey.isNullOrBlank()) "No zone" else "Zone $zoneKey"
 
 fun sourceLabel(source: String?): String = when (source) {
     "manual" -> "Wall switch"
