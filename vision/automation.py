@@ -10,9 +10,35 @@ from __future__ import annotations
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, fields
 
-# Zone → (fan channel, light channel), PRD §7.
+# Default zone → (fan channel, light channel), PRD §7. Used until the server sends the
+# assignment made in the PC setup app (P10.1).
 ZONE_CHANNELS: dict[str, tuple[int, int]] = {"A": (1, 5), "B": (2, 6), "C": (3, 7), "D": (4, 8)}
 CHANNELS = 8
+
+# (channel, kind, zone or None) for each relay. zone None = the camera doesn't control it.
+Assignment = tuple[tuple[int, str, str | None], ...]
+DEFAULT_ASSIGNMENT: Assignment = tuple(sorted(
+    [(fan, "fan", z) for z, (fan, _) in ZONE_CHANNELS.items()]
+    + [(light, "light", z) for z, (_, light) in ZONE_CHANNELS.items()]))
+
+
+def parse_assignment(rows: object) -> Assignment | None:
+    """Relays list from vision-sync → Assignment; None if it is not usable."""
+    if not isinstance(rows, list):
+        return None
+    out: list[tuple[int, str, str | None]] = []
+    for r in rows:
+        if not isinstance(r, dict):
+            return None
+        ch, kind, zone = r.get("channel"), r.get("kind"), r.get("zone_key")
+        if not isinstance(ch, int) or not 1 <= ch <= CHANNELS or kind not in ("fan", "light"):
+            return None
+        if zone is not None and zone not in ZONE_CHANNELS:
+            return None
+        out.append((ch, kind, zone))
+    if len({c for c, _, _ in out}) != len(out):
+        return None
+    return tuple(sorted(out))
 SENSOR_MAX_AGE_S = 120
 
 
@@ -85,14 +111,23 @@ def decide(
     sensors: Sensors,
     settings: Settings,
     previous_auto: Sequence[bool],
+    assignment: Assignment = DEFAULT_ASSIGNMENT,
 ) -> list[bool]:
-    """auto[8] for the given occupancy, sensors and previous auto state."""
+    """auto[8] for the given occupancy, sensors and previous auto state.
+
+    Each relay follows the fan or light rule of its zone; relays with no zone stay off.
+    """
     if len(previous_auto) != CHANNELS:
         raise ValueError(f"previous_auto must have {CHANNELS} values")
     s = sensors.usable()
-    auto = list(previous_auto)
-    for zone, (fan_ch, light_ch) in ZONE_CHANNELS.items():
+    auto = [False] * CHANNELS
+    for ch, kind, zone in assignment:
+        if zone is None:
+            continue
         occ = occupied.get(zone, False)
-        auto[fan_ch - 1] = fan_rule(occ, s.temperature_c, s.co2_ppm, previous_auto[fan_ch - 1], settings)
-        auto[light_ch - 1] = light_rule(occ, s.ldr, previous_auto[light_ch - 1], settings)
+        prev = previous_auto[ch - 1]
+        if kind == "fan":
+            auto[ch - 1] = fan_rule(occ, s.temperature_c, s.co2_ppm, prev, settings)
+        else:
+            auto[ch - 1] = light_rule(occ, s.ldr, prev, settings)
     return auto

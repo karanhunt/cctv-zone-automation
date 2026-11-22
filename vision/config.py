@@ -12,6 +12,7 @@ from zones import Zones, parse_zones
 
 HERE = Path(__file__).resolve().parent
 ZONES_PATH = HERE / "zones.json"
+ZONES_REF_PATH = HERE / "zones_ref.npz"  # alignment features (numbers only), P10.3
 
 
 @dataclass(frozen=True)

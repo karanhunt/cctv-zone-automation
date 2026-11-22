@@ -21,6 +21,10 @@ venv/
 *.egg-info/
 vision/logs/
 vision/debug_frames/
+# per-installation calibration made in the setup app (zones + alignment features)
+vision/zones.json
+vision/zones_ref.npz
+vision/app_settings.json
 
 # PlatformIO / firmware
 firmware/.pio/

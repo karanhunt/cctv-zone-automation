@@ -18,12 +18,19 @@ Zones = dict[str, Polygon]
 
 
 def parse_zones(data: Mapping[str, object]) -> Zones:
-    """Validate the contents of zones.json: keys A–D, each a polygon of ≥ 3 points in 0..1."""
-    if set(data) != set(ZONE_KEYS):
-        raise ValueError(f"zones.json must have exactly the keys {ZONE_KEYS}, got {sorted(data)}")
+    """Validate zones.json: keys from A–D, each a polygon of ≥ 3 points in 0..1.
+
+    A zone may be missing or [] (not used in this room, P10.2); at least one must be drawn.
+    """
+    extra = set(data) - set(ZONE_KEYS)
+    if extra:
+        raise ValueError(f"zones.json: unknown zone(s) {sorted(extra)}; use {ZONE_KEYS}")
     zones: Zones = {}
     for key in ZONE_KEYS:
-        raw = data[key]
+        raw = data.get(key, [])
+        if isinstance(raw, Sequence) and len(raw) == 0:
+            zones[key] = []
+            continue
         if not isinstance(raw, Sequence) or len(raw) < 3:
             raise ValueError(f"zone {key}: need a list of at least 3 [x, y] points")
         poly: Polygon = []
@@ -35,6 +42,8 @@ def parse_zones(data: Mapping[str, object]) -> Zones:
                 raise ValueError(f"zone {key}: point {p!r} is outside 0..1")
             poly.append((x, y))
         zones[key] = poly
+    if not any(zones.values()):
+        raise ValueError("zones.json: draw at least one zone")
     return zones
 
 
@@ -54,6 +63,8 @@ def _on_segment(p: Point, a: Point, b: Point, eps: float = 1e-9) -> bool:
 def point_in_polygon(p: Point, poly: Polygon) -> bool:
     """True if p is inside poly or on its edge (ray casting)."""
     n = len(poly)
+    if n < 3:
+        return False  # zone not used
     for i in range(n):
         if _on_segment(p, poly[i], poly[(i + 1) % n]):
             return True
@@ -70,7 +81,7 @@ def point_in_polygon(p: Point, poly: Polygon) -> bool:
 
 def zone_of(p: Point, zones: Zones) -> str | None:
     for key in ZONE_KEYS:
-        if point_in_polygon(p, zones[key]):
+        if point_in_polygon(p, zones.get(key, [])):
             return key
     return None
 

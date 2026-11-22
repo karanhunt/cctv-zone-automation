@@ -62,7 +62,8 @@ def test_count_people_empty():
 
 
 @pytest.mark.parametrize("data", [
-    {"A": [[0, 0], [1, 0], [1, 1]]},                                          # missing zones
+    {},                                                                        # no zone drawn
+    {k: [] for k in "ABCD"},                                                   # all empty
     {k: [[0, 0], [1, 0]] for k in "ABCD"},                                     # < 3 points
     {k: [[0, 0], [1, 0], [1, 1.5]] for k in "ABCD"},                           # outside 0..1
     {**{k: [[0, 0], [1, 0], [1, 1]] for k in "ABCD"}, "E": [[0, 0], [1, 0], [1, 1]]},
@@ -70,3 +71,12 @@ def test_count_people_empty():
 def test_parse_zones_rejects_bad_files(data):
     with pytest.raises(ValueError):
         parse_zones(data)
+
+
+def test_P10_unused_zones_and_many_corners():
+    z = parse_zones({"A": [[0, 0.5], [0.3, 0.45], [0.5, 0.6], [0.45, 1], [0, 1]], "C": []})
+    assert z["B"] == [] and z["C"] == [] and z["D"] == []
+    assert len(z["A"]) == 5
+    assert zone_of((0.2, 0.8), z) == "A"
+    assert zone_of((0.9, 0.9), z) is None
+    assert count_people([box(0.2, 0.8), box(0.9, 0.9)], 640, 480, z) == {"A": 1, "B": 0, "C": 0, "D": 0}

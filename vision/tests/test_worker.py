@@ -57,11 +57,14 @@ class FakeCloud:
         self.sensors = sensors
         self.settings = settings
 
-    def sync(self, camera_ok, fps, zones=None, auto=None):
-        self.calls.append({"camera_ok": camera_ok, "fps": fps, "zones": zones, "auto": auto})
+    def sync(self, camera_ok, fps, zones=None, auto=None, camera_moved=False):
+        call = {"camera_ok": camera_ok, "fps": fps, "zones": zones, "auto": auto}
+        if camera_moved:
+            call["camera_moved"] = True
+        self.calls.append(call)
         if self.fail:
             return None
-        return SyncResult(self.settings, self.sensors)
+        return SyncResult(self.settings, self.sensors, getattr(self, "assignment", None))
 
 
 def make(cloud=None):
@@ -175,3 +178,50 @@ def test_same_frame_is_not_processed_twice():
     cam.get_latest = lambda: frame
     run(w, 0, 3)
     assert det.calls == 1
+
+
+# ---------- P10: assignment from the server, camera moved ----------
+
+from align import FAILS_BEFORE_MOVED, IDENTITY, Reference, ZoneAligner  # noqa: E402
+
+
+def test_P10_assignment_from_server_drives_auto():
+    w, cam, det, cloud = make()
+    cloud.assignment = ((1, "fan", "A"), (2, "light", "A"), (3, "fan", "B"), (4, "fan", "C"),
+                        (5, "light", "B"), (6, "light", "C"), (7, "fan", "D"), (8, "light", None))
+    det.people = [PERSON_IN_A]
+    run(w, 0, 20)
+    assert w.assignment == cloud.assignment
+    assert w.auto[:2] == [True, True] and w.auto[7] is False
+    assert cloud.calls[-1]["auto"][:2] == [True, True]
+
+
+def test_P10_camera_moved_holds_and_reports_then_recovers():
+    results = [(IDENTITY, 200)] + [(None, 2)] * FAILS_BEFORE_MOVED + [(IDENTITY, 200)] * 50
+    est = lambda ref, img: results.pop(0)  # noqa: E731
+    cam, det, cloud = FakeCamera(), FakeDetector(), FakeCloud()
+    w = Worker(cam, det, cloud, GRID, sync_interval_s=2.0, aligner=ZoneAligner(GRID, Reference(None, None), est))
+    det.people = [PERSON_IN_A]
+    run(w, 0, 20)
+    assert w.auto[0] is True and not w.camera_moved
+    det.people = []                                  # room looks empty, but the camera moved
+    run(w, 20, 60 + 10 * (FAILS_BEFORE_MOVED - 1) + 5)  # fails at 60, 70, 80 s → moved
+    assert w.camera_moved
+    moved_calls = [c for c in cloud.calls if c.get("camera_moved")]
+    assert moved_calls and all(c["camera_ok"] is False and c["zones"] is None for c in moved_calls)
+    assert w.auto[0] is True                         # held, never switched off (rule 5)
+    run(w, 400, 470)                                 # view matches again
+    assert not w.camera_moved
+
+
+def test_P10_one_failed_check_holds_at_once_without_reporting_moved():
+    results = [(IDENTITY, 200), (None, 2), (IDENTITY, 200)] + [(IDENTITY, 200)] * 50
+    est = lambda ref, img: results.pop(0)  # noqa: E731
+    cam, det, cloud = FakeCamera(), FakeDetector(), FakeCloud()
+    w = Worker(cam, det, cloud, GRID, sync_interval_s=2.0, aligner=ZoneAligner(GRID, Reference(None, None), est))
+    det.people = [PERSON_IN_A]
+    run(w, 0, 62)                         # check at 0 ok, at 60 fails → holding (sync at 61)
+    assert w.aligner.holding and not w.camera_moved
+    assert cloud.calls[-1]["camera_ok"] is False and "camera_moved" not in cloud.calls[-1]
+    run(w, 62, 75)                        # re-check at 70 succeeds
+    assert not w.aligner.holding and cloud.calls[-1]["camera_ok"] is True

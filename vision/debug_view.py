@@ -29,7 +29,7 @@ def draw(
     out = image.copy()
     h, w = out.shape[:2]
     for key in ZONE_KEYS:
-        if key not in zones:
+        if len(zones.get(key, [])) < 3:
             continue
         pts = np.array([(int(x * w), int(y * h)) for x, y in zones[key]], dtype=np.int32)
         colour = GREEN if occupied and occupied.get(key) else GREY

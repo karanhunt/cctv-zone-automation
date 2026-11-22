@@ -15,6 +15,9 @@ Safety rules implemented here:
   occupied_confirm_s + 2 s, so a worker restart never switches appliances off on
   people who are sitting there.
 - Network errors never crash the loop (cloud.py returns None; retried next sync).
+- Camera nudged (P10.3): zones follow small shifts (align.py); if the view no longer
+  matches, it is handled like a camera outage (hold) and reported as camera_moved.
+- Zone → relay assignment comes from the server (set in the PC setup app, P10.1).
 """
 
 from __future__ import annotations
@@ -28,7 +31,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from typing import Any, Protocol
 
-from automation import CHANNELS, Sensors, Settings, decide
+from align import ZoneAligner
+from automation import CHANNELS, DEFAULT_ASSIGNMENT, Assignment, Sensors, Settings, decide
 from occupancy import GAP_TOLERANCE_S, OccupancyTracker
 from zones import Zones, count_people
 
@@ -53,7 +57,8 @@ class _Detector(Protocol):
 
 
 class _Cloud(Protocol):
-    def sync(self, camera_ok: bool, fps: float | None, zones: Any = None, auto: Any = None) -> Any: ...
+    def sync(self, camera_ok: bool, fps: float | None, zones: Any = None, auto: Any = None,
+             camera_moved: bool = False) -> Any: ...
 
 
 @dataclass
@@ -66,12 +71,13 @@ class StepView:
 
 class Worker:
     def __init__(self, camera: _Camera, detector: _Detector, cloud: _Cloud | None, zones: Zones,
-                 sync_interval_s: float = SYNC_INTERVAL_S) -> None:
+                 sync_interval_s: float = SYNC_INTERVAL_S, aligner: ZoneAligner | None = None) -> None:
         self.camera = camera
         self.detector = detector
         self.cloud = cloud
-        self.zones = zones
+        self.aligner = aligner or ZoneAligner(zones, None)
         self.sync_interval_s = sync_interval_s
+        self.assignment: Assignment = DEFAULT_ASSIGNMENT
 
         self.tracker = OccupancyTracker()
         self.settings = Settings()
@@ -89,6 +95,15 @@ class Worker:
 
     # ---- state helpers ----
 
+    @property
+    def zones(self) -> Zones:
+        """Calibrated zones, moved to follow small camera shifts."""
+        return self.aligner.zones
+
+    @property
+    def camera_moved(self) -> bool:
+        return self.aligner.moved
+
     def sensors_now(self, now: float) -> Sensors:
         """Sensors with age grown by the time since the last successful sync,
         so a long cloud outage makes them count as missing."""
@@ -105,7 +120,12 @@ class Worker:
 
     def step(self, now: float) -> None:
         frame = self.camera.get_latest()
-        camera_ok = frame is not None
+        if frame is not None and self.aligner.due(now):
+            self.aligner.check(frame.image, now)
+            if self.aligner.moved:
+                log.warning("camera view no longer matches the zones (moved?); holding states")
+        # A (possibly) moved camera is handled like an outage: hold occupancy and auto (rule 5).
+        camera_ok = frame is not None and not self.aligner.holding
 
         if camera_ok and self._camera_was_ok is False:
             log.info("camera back; resuming occupancy without vacating")
@@ -114,7 +134,7 @@ class Worker:
             log.warning("camera offline; holding occupancy and auto states")
         self._camera_was_ok = camera_ok
 
-        if frame is not None and frame.seq != self._last_seq:
+        if camera_ok and frame is not None and frame.seq != self._last_seq:
             self._process(frame, now)
 
         if self._last_sync_at is None or now - self._last_sync_at >= self.sync_interval_s:
@@ -126,7 +146,8 @@ class Worker:
         people = self.detector.detect(frame.image)
         counts = count_people(people, w, h, self.zones)
         self.tracker.update(counts, now, self.settings.occupied_confirm_s, self.settings.vacant_off_s)
-        self.auto = decide(self.tracker.occupied(), self.sensors_now(now), self.settings, self.auto)
+        self.auto = decide(self.tracker.occupied(), self.sensors_now(now), self.settings, self.auto,
+                           self.assignment)
 
         if self._first_frame_at is None:
             self._first_frame_at = now
@@ -144,12 +165,17 @@ class Worker:
             return
         if camera_ok:
             res = self.cloud.sync(True, self.fps, self.tracker.as_payload(), self.auto)
+        elif self.camera_moved:
+            res = self.cloud.sync(False, 0.0, camera_moved=True)
         else:
             res = self.cloud.sync(False, 0.0)
         if res is not None:
             if res.settings != self.settings:
                 log.info("settings updated from server")
             self.settings = res.settings
+            if res.assignment is not None and res.assignment != self.assignment:
+                log.info("zone/relay assignment updated from server")
+                self.assignment = res.assignment
             self._sensors = res.sensors
             self._sensors_at = now
 
@@ -185,8 +211,8 @@ def run(worker: Worker, max_fps: float, debug: bool, clock: Callable[[], float] 
         if t0 - last_status >= status_every:
             last_status = t0
             occ = "".join(k for k, v in worker.tracker.occupied().items() if v) or "-"
-            log.info("camera_ok=%s fps=%.1f occupied=%s auto=%s", worker.camera.get_latest() is not None,
-                     worker.fps, occ, "".join("1" if a else "0" for a in worker.auto))
+            log.info("camera_ok=%s moved=%s fps=%.1f occupied=%s auto=%s", worker.camera.get_latest() is not None,
+                     worker.camera_moved, worker.fps, occ, "".join("1" if a else "0" for a in worker.auto))
 
         if debug and worker.view.image is not None:
             import cv2
@@ -196,6 +222,8 @@ def run(worker: Worker, max_fps: float, debug: bool, clock: Callable[[], float] 
             status = f"fps {worker.fps:.1f}  auto {''.join('1' if a else '0' for a in worker.auto)}"
             if not worker.warmed_up(t0):
                 status += "  (warming up)"
+            if worker.camera_moved:
+                status += "  CAMERA MOVED - re-mark zones"
             cv2.imshow("vision worker", draw(worker.view.image, worker.zones, worker.view.people,
                                              worker.tracker.occupied(), worker.view.counts, status))
             if cv2.waitKey(1) & 0xFF == ord("q"):
@@ -215,7 +243,8 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging(args.debug)
     from camera import Camera
     from cloud import VisionCloud
-    from config import load_config, load_zones, video_source
+    from align import Reference
+    from config import ZONES_REF_PATH, load_config, load_zones, video_source
     from detector import Detector
 
     cfg = load_config()
@@ -230,7 +259,9 @@ def main(argv: list[str] | None = None) -> int:
     camera = Camera(video_source(args.source, cfg)).start()
     detector = Detector()
     try:
-        run(Worker(camera, detector, cloud, zones), args.max_fps, args.debug)
+        ref = Reference.load(ZONES_REF_PATH)
+        log.info("zone alignment %s", "on" if ref is not None else "off (no zones_ref.npz; save zones in the setup app)")
+        run(Worker(camera, detector, cloud, zones, aligner=ZoneAligner(zones, ref)), args.max_fps, args.debug)
     except KeyboardInterrupt:
         log.info("stopped by user")
     finally:

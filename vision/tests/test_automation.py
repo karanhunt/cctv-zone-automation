@@ -129,3 +129,31 @@ def test_settings_from_server_response():
 def test_sensors_from_server_response():
     s = Sensors.from_dict({"temperature_c": 29.5, "co2_ppm": 850, "ldr": 420, "age_s": 2})
     assert s.usable() == s
+
+
+# ---------- P10.1: assignment from the PC setup app ----------
+
+from automation import DEFAULT_ASSIGNMENT, parse_assignment  # noqa: E402
+
+
+def test_P10_default_assignment_is_the_old_fixed_mapping():
+    assert DEFAULT_ASSIGNMENT == ((1, "fan", "A"), (2, "fan", "B"), (3, "fan", "C"), (4, "fan", "D"),
+                                  (5, "light", "A"), (6, "light", "B"), (7, "light", "C"), (8, "light", "D"))
+
+
+def test_P10_custom_assignment_two_fans_in_one_zone_and_an_unassigned_relay():
+    assign = ((1, "fan", "A"), (2, "fan", "A"), (3, "light", "A"), (4, "light", "B"),
+              (5, "fan", "C"), (6, "light", "C"), (7, "fan", "D"), (8, "light", None))
+    auto = decide(ONLY_A, Sensors(temperature_c=30, co2_ppm=600, ldr=500, **FRESH), S, [True] * 8, assign)
+    assert auto == [True, True, True, False, False, False, False, False]
+
+
+def test_P10_parse_assignment_from_server_rows():
+    rows = [{"channel": c, "kind": k, "zone_key": z} for c, k, z in DEFAULT_ASSIGNMENT]
+    assert parse_assignment(rows) == DEFAULT_ASSIGNMENT
+    assert parse_assignment(rows[:3] + [{"channel": 4, "kind": "fan", "zone_key": None}])[3] == (4, "fan", None)
+    assert parse_assignment(None) is None
+    assert parse_assignment([{"channel": 9, "kind": "fan", "zone_key": "A"}]) is None
+    assert parse_assignment([{"channel": 1, "kind": "pump", "zone_key": "A"}]) is None
+    assert parse_assignment([{"channel": 1, "kind": "fan", "zone_key": "E"}]) is None
+    assert parse_assignment(rows[:1] * 2) is None  # duplicate channel
