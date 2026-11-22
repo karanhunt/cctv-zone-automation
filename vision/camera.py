@@ -42,6 +42,10 @@ def open_capture(source: str | int) -> Capture:
         # TCP is more reliable than UDP over Wi-Fi / busy LANs.
         os.environ.setdefault("OPENCV_FFMPEG_CAPTURE_OPTIONS", "rtsp_transport;tcp")
         cap = cv2.VideoCapture(source, cv2.CAP_FFMPEG)
+    elif isinstance(source, int) and os.name == "nt":
+        # Windows webcams: the default (MSMF) backend took ~100 s to open on the team PC;
+        # DirectShow opens in ~1 s.
+        cap = cv2.VideoCapture(source, cv2.CAP_DSHOW)
     else:
         cap = cv2.VideoCapture(source)
     cap.set(cv2.CAP_PROP_BUFFERSIZE, 1)
