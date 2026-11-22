@@ -11,3 +11,6 @@ verify_jwt = false
 
 [functions.vision-sync]
 verify_jwt = false
+
+[functions.vision-config]
+verify_jwt = false

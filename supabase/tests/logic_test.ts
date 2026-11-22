@@ -8,6 +8,8 @@ import {
   computeTarget,
   parseEsp32Body,
   parseVisionBody,
+  parseVisionConfigBody,
+  relayConfigChanges,
   type RelayRow,
   sensorsFromReport,
   shouldStoreSensorRow,
@@ -91,7 +93,7 @@ test("vision body: PRD example parses", () => {
 
 test("vision body: camera down freezes (zones/auto ignored, may be omitted)", () => {
   assert.deepEqual(parseVisionBody({ camera_ok: false, fps: 0 }),
-    { camera_ok: false, fps: 0, zones: null, auto: null });
+    { camera_ok: false, camera_moved: false, fps: 0, zones: null, auto: null });
   const b = parseVisionBody({ camera_ok: false, zones: ZONES, auto: AUTO });
   assert.equal(b.zones, null);
   assert.equal(b.auto, null);
@@ -123,4 +125,54 @@ test("sensor history row at most once per 60 s", () => {
   assert.equal(shouldStoreSensorRow(null, now), true);
   assert.equal(shouldStoreSensorRow("2026-11-05T10:00:30Z", now), false);
   assert.equal(shouldStoreSensorRow("2026-11-05T10:00:00Z", now), true);
+});
+
+// ---------- P10: camera moved + vision-config ----------
+
+test("vision body: camera_moved is optional, boolean, and kept when the camera is down", () => {
+  assert.equal(parseVisionBody({ camera_ok: true, fps: 3, zones: ZONES, auto: AUTO }).camera_moved, false);
+  const b = parseVisionBody({ camera_ok: false, camera_moved: true, fps: 0 });
+  assert.equal(b.camera_moved, true);
+  assert.equal(b.zones, null);
+  assert.throws(() => parseVisionBody({ camera_ok: false, camera_moved: "yes" }), ApiError);
+});
+
+const CFG = [
+  { channel: 1, name: "Fan front", kind: "fan", zone_key: "A" },
+  { channel: 5, name: "Light front", kind: "light", zone_key: "A" },
+  { channel: 8, name: "Spare", kind: "light", zone_key: null },
+];
+
+test("vision-config: {} is a read-only call", () => {
+  assert.equal(parseVisionConfigBody({}), null);
+});
+
+test("vision-config: valid list parses, names trimmed, null zone allowed", () => {
+  const r = parseVisionConfigBody({ relays: [{ ...CFG[0], name: "  Fan front " }, CFG[1], CFG[2]] });
+  assert.equal(r?.length, 3);
+  assert.equal(r?.[0].name, "Fan front");
+  assert.equal(r?.[2].zone_key, null);
+});
+
+test("vision-config: rejects bad channel, duplicates, kind, zone, name, extra fields", () => {
+  const bad = (relays: unknown) => assert.throws(() => parseVisionConfigBody({ relays }), ApiError);
+  bad([]);
+  bad([{ ...CFG[0], channel: 9 }]);
+  bad([CFG[0], { ...CFG[1], channel: 1 }]);
+  bad([{ ...CFG[0], kind: "pump" }]);
+  bad([{ ...CFG[0], zone_key: "E" }]);
+  bad([{ ...CFG[0], name: "   " }]);
+  bad([{ ...CFG[0], name: "x".repeat(41) }]);
+  bad([{ ...CFG[0], extra: 1 }]);
+  assert.throws(() => parseVisionConfigBody({ relays: CFG, more: 1 }), ApiError);
+});
+
+test("vision-config: only changed rows are written", () => {
+  const current = [
+    { channel: 1, name: "Fan 1", kind: "fan", zone_key: "A" },
+    { channel: 5, name: "Light front", kind: "light", zone_key: "A" },
+    { channel: 8, name: "Spare", kind: "light", zone_key: "D" },
+  ] as const;
+  const changes = relayConfigChanges([...current], parseVisionConfigBody({ relays: CFG })!);
+  assert.deepEqual(changes.map((c) => c.channel), [1, 8]);
 });

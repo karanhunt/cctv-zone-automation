@@ -121,6 +121,8 @@ export interface ZoneState {
 
 export interface VisionBody {
   camera_ok: boolean;
+  /** The worker found the camera view shifted beyond what it can correct (P10.3). */
+  camera_moved: boolean;
   fps: number | null;
   /** null when camera_ok is false (server keeps old values). */
   zones: Record<ZoneKey, ZoneState> | null;
@@ -129,12 +131,16 @@ export interface VisionBody {
 
 export function parseVisionBody(body: unknown): VisionBody {
   if (!isObject(body)) throw bad("body must be a JSON object");
-  rejectUnknown(body, ["camera_ok", "fps", "zones", "auto"]);
+  rejectUnknown(body, ["camera_ok", "camera_moved", "fps", "zones", "auto"]);
   if (typeof body.camera_ok !== "boolean") throw bad("'camera_ok' must be a boolean");
+  if (body.camera_moved !== undefined && typeof body.camera_moved !== "boolean") {
+    throw bad("'camera_moved' must be a boolean");
+  }
+  const camera_moved = body.camera_moved === true;
   const fps = numberOrNull(body, "fps", 0, 120);
 
   // Camera down: freeze. Ignore any zones/auto that were sent (PRD FR-V8, K7).
-  if (!body.camera_ok) return { camera_ok: false, fps, zones: null, auto: null };
+  if (!body.camera_ok) return { camera_ok: false, camera_moved, fps, zones: null, auto: null };
 
   const z = body.zones;
   if (!isObject(z)) throw bad("'zones' is required when camera_ok is true");
@@ -151,7 +157,58 @@ export function parseVisionBody(body: unknown): VisionBody {
     }
     zones[key] = { occupied: s.occupied, person_count: n };
   }
-  return { camera_ok: true, fps, zones, auto: boolArray8(body, "auto") };
+  return { camera_ok: true, camera_moved, fps, zones, auto: boolArray8(body, "auto") };
+}
+
+// ---------- vision-config body (P10.1: zone → relay assignment from the PC app) ----------
+
+export const RELAY_KINDS = ["fan", "light"] as const;
+export type RelayKind = (typeof RELAY_KINDS)[number];
+
+export interface RelayConfig {
+  channel: number;
+  name: string;
+  kind: RelayKind;
+  /** null = the camera does not control this relay. */
+  zone_key: ZoneKey | null;
+}
+
+/** `{}` = read only (null). `{ relays: [...] }` = set name/kind/zone for those channels. */
+export function parseVisionConfigBody(body: unknown): RelayConfig[] | null {
+  if (!isObject(body)) throw bad("body must be a JSON object");
+  rejectUnknown(body, ["relays"]);
+  if (body.relays === undefined) return null;
+  const list = body.relays;
+  if (!Array.isArray(list) || list.length < 1 || list.length > CHANNELS) {
+    throw bad(`'relays' must be an array of 1-${CHANNELS} items`);
+  }
+  const seen = new Set<number>();
+  return list.map((r, i) => {
+    if (!isObject(r)) throw bad(`'relays[${i}]' must be an object`);
+    rejectUnknown(r, ["channel", "name", "kind", "zone_key"]);
+    const ch = r.channel;
+    if (typeof ch !== "number" || !Number.isInteger(ch) || ch < 1 || ch > CHANNELS) {
+      throw bad(`'relays[${i}].channel' must be an integer 1-${CHANNELS}`);
+    }
+    if (seen.has(ch)) throw bad(`channel ${ch} appears twice`);
+    seen.add(ch);
+    const name = typeof r.name === "string" ? r.name.trim() : "";
+    if (name.length < 1 || name.length > 40) throw bad(`'relays[${i}].name' must be 1-40 characters`);
+    if (!RELAY_KINDS.includes(r.kind as RelayKind)) throw bad(`'relays[${i}].kind' must be 'fan' or 'light'`);
+    const z = r.zone_key;
+    if (z !== null && !ZONE_KEYS.includes(z as ZoneKey)) {
+      throw bad(`'relays[${i}].zone_key' must be one of A-D or null`);
+    }
+    return { channel: ch, name, kind: r.kind as RelayKind, zone_key: z as ZoneKey | null };
+  });
+}
+
+/** Rows whose name, kind or zone differ — only those are written (keeps Realtime quiet). */
+export function relayConfigChanges(current: RelayConfig[], wanted: RelayConfig[]): RelayConfig[] {
+  return wanted.filter((w) => {
+    const c = current.find((r) => r.channel === w.channel);
+    return !c || c.name !== w.name || c.kind !== w.kind || c.zone_key !== w.zone_key;
+  });
 }
 
 // ---------- sensors for vision-sync response ----------

@@ -78,7 +78,14 @@ ok("remote change logged with user", (await count(`select count(*) n from event_
 // Constraints
 ok("settings validation (temp order)", await expectError(U1, `update room_settings set temp_off_c = 30 where room_id = '${ROOM}'`));
 ok("settings validation (vacant range)", await expectError(U1, `update room_settings set vacant_off_s = 5 where room_id = '${ROOM}'`));
-ok("fixed mapping enforced", await db.query(`update relays set zone_key='B' where channel=1`).then(() => false, () => true));
+// P10.1: assignment is editable (by the service role / vision-config), still validated.
+ok("zone assignment editable", await db.query(`update relays set zone_key='B', kind='light' where channel=1`).then(() => true, () => false));
+ok("relay may be unassigned", await db.query(`update relays set zone_key=null where channel=2`).then(() => true, () => false));
+ok("bad zone rejected", await db.query(`update relays set zone_key='E' where channel=1`).then(() => false, () => true));
+ok("empty name rejected", await db.query(`update relays set name='' where channel=1`).then(() => false, () => true));
+ok("member cannot change assignment", await expectError(U1, `update relays set zone_key='C' where channel=1`));
+ok("mapping_changed event kind allowed", await db.query(`insert into event_logs (room_id, kind, source) values ('${ROOM}', 'mapping_changed', 'system')`).then(() => true, () => false));
+await db.exec(`update relays set zone_key='A', kind='fan' where channel=1; update relays set zone_key='B' where channel=2;`);
 ok("channel range enforced", await db.query(`insert into relays (room_id, channel, name, kind, zone_key) values ('${ROOM}', 9, 'x', 'light', 'A')`).then(() => false, () => true));
 
 // K8: automation off copies auto_on -> remote_on

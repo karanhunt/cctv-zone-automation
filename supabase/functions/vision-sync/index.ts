@@ -20,7 +20,12 @@ Deno.serve(async (req) => {
     check(
       await db.from("devices").update({
         last_seen_at: now.toISOString(),
-        last_report: { camera_ok: body.camera_ok, fps: body.fps, received_at: now.toISOString() },
+        last_report: {
+          camera_ok: body.camera_ok,
+          camera_moved: body.camera_moved,
+          fps: body.fps,
+          received_at: now.toISOString(),
+        },
       }).eq("id", device.id),
       "update device",
     );
@@ -56,13 +61,15 @@ Deno.serve(async (req) => {
       await Promise.all(writes);
     }
 
-    // 3. Settings + latest sensors from the ESP32's last report.
-    const [settingsRes, espRes] = await Promise.all([
+    // 3. Settings, latest sensors from the ESP32's last report, zone → relay assignment.
+    const [settingsRes, espRes, mapRes] = await Promise.all([
       db.from("room_settings").select(SETTINGS_COLUMNS).eq("room_id", room).single(),
-      db.from("devices").select("last_report").eq("room_id", room).eq("kind", "esp32").maybeSingle(),
+      db.from("devices").select("last_report, last_seen_at").eq("room_id", room).eq("kind", "esp32").maybeSingle(),
+      db.from("relays").select("channel, kind, zone_key").eq("room_id", room).order("channel"),
     ]);
     const s = check(settingsRes, "read settings") as Record<string, unknown>;
-    const esp = check(espRes, "read esp32 report") as { last_report: unknown } | null;
+    const esp = check(espRes, "read esp32 report") as { last_report: unknown; last_seen_at: string | null } | null;
+    const relays = check(mapRes, "read relay assignment") as { channel: number; kind: string; zone_key: string | null }[];
 
     return json({
       settings: {
@@ -72,6 +79,8 @@ Deno.serve(async (req) => {
         temp_off_c: Number(s.temp_off_c),
       },
       sensors: sensorsFromReport(esp?.last_report ?? null, now.getTime()),
+      relays,
+      esp32_last_seen_at: esp?.last_seen_at ?? null,
     });
   } catch (err) {
     return errorResponse(err);
