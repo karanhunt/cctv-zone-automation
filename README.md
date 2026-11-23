@@ -28,7 +28,7 @@ CCTV ──RTSP──▶ vision/ (Python on PC) ──vision-sync──▶ Supab
 | Folder | What | Status |
 |---|---|---|
 | `supabase/` | Database migrations, seed data, Edge Functions (`esp32-sync`, `vision-sync`) | deployed to the project; smoke test passes |
-| `vision/` | Python worker: camera, detector, zones, occupancy, automation, cloud | written + tested; needs the real camera |
+| `vision/` | Python worker + Windows setup app (camera, zones, relay assignment, run) | tested with webcam/video against the live project and ESP32; needs the real CCTV |
 | `firmware/` | PlatformIO ESP32 project: relays, switches, sensors, cloud sync | builds + logic tested; needs the board |
 | `android/` | Kotlin + Jetpack Compose app: dashboard, appliances, settings, history | builds + logic tested; tested on emulator; connects to the project |
 | `docs/` | PRD, plan, wiring, test results | — |
@@ -57,6 +57,26 @@ copy .env.example .env      # then fill in RTSP_URL, SUPABASE_URL, VISION_DEVICE
 pip install -r requirements-dev.txt   # enough for the unit tests
 pytest
 ```
+
+### Windows setup app (classroom PC)
+
+The PC that receives the CCTV footage runs **Zone Control** (`vision/app.py`, or the packaged
+`ZoneControl.exe` built with `python build_exe.py` → `vision/dist/ZoneControl.zip`).
+
+1. **Camera** — choose the recorder brand (Hikvision/HiLook or Dahua/CP Plus), enter its IP, a
+   view-only user and the camera's channel (sub-stream recommended), or pick a webcam / video file.
+   *Connect / preview*, then *Save as the camera for this room*.
+2. **Zones** — *New snapshot*, pick zone A–D and click its corners on the floor (any number of
+   corners; drag to move, right-click to delete). *Test: find people now* shows who counts where.
+   *Save zones* also stores alignment features (numbers, not a picture) so small camera shifts are
+   corrected automatically; a big move holds the appliances and shows "Camera moved" in the app.
+3. **Relays** — enter the project URL and vision device key, then for each relay IN1–IN8 set its
+   name, fan/light and zone (or *none*). *Save to server*.
+4. **Run** — *Open live view* to check, then *Run in background* and tick *Start automatically*.
+
+Settings live next to the app (`.env`, `zones.json`, `zones_ref.npz`, `logs/`) — keep that folder
+private; none of it is in git. The packaged app uses `yolov8n.onnx` through OpenCV (no PyTorch).
+YOLOv8 weights are AGPL-3.0 (fine for this academic project; check before commercial use).
 
 ## Safety
 
