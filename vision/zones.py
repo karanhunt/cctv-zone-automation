@@ -47,9 +47,20 @@ def parse_zones(data: Mapping[str, object]) -> Zones:
     return zones
 
 
+BOTTOM_CUT = 0.97     # a box reaching below 97 % of the frame height is cut off at the bottom
+ZONE_TOLERANCE = 0.03 # a point this close (normalised) outside a zone still counts for it
+
+
 def person_point(box: Mapping[str, float], frame_w: int, frame_h: int) -> Point:
-    """Bottom-centre of a box in pixels → normalised (x, y)."""
-    return ((box["x1"] + box["x2"]) / 2 / frame_w, box["y2"] / frame_h)
+    """Where a person is, normalised (x, y): the bottom-centre of their box (feet/chair).
+
+    If the box is cut off by the bottom of the picture (person close to the camera, feet not
+    visible), the bottom edge is not where they stand — use the middle of the visible body.
+    """
+    x = (box["x1"] + box["x2"]) / 2 / frame_w
+    if box["y2"] >= BOTTOM_CUT * frame_h:
+        return (x, (box["y1"] + box["y2"]) / 2 / frame_h)
+    return (x, box["y2"] / frame_h)
 
 
 def _on_segment(p: Point, a: Point, b: Point, eps: float = 1e-9) -> bool:
@@ -79,11 +90,30 @@ def point_in_polygon(p: Point, poly: Polygon) -> bool:
     return inside
 
 
-def zone_of(p: Point, zones: Zones) -> str | None:
+def _dist_to_segment(p: Point, a: Point, b: Point) -> float:
+    (px, py), (ax, ay), (bx, by) = p, a, b
+    dx, dy = bx - ax, by - ay
+    t = 0.0 if dx == dy == 0 else max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy)))
+    return ((px - ax - t * dx) ** 2 + (py - ay - t * dy) ** 2) ** 0.5
+
+
+def distance_to_polygon(p: Point, poly: Polygon) -> float:
+    """0 inside or on the edge, else the distance to the nearest edge."""
+    if len(poly) < 3:
+        return float("inf")
+    if point_in_polygon(p, poly):
+        return 0.0
+    return min(_dist_to_segment(p, poly[i], poly[(i + 1) % len(poly)]) for i in range(len(poly)))
+
+
+def zone_of(p: Point, zones: Zones, tolerance: float = ZONE_TOLERANCE) -> str | None:
+    """Zone containing p (A–D order); else the nearest zone within `tolerance`, so a hand-drawn
+    edge a little off doesn't lose people standing right next to it."""
     for key in ZONE_KEYS:
         if point_in_polygon(p, zones.get(key, [])):
             return key
-    return None
+    best = min(((distance_to_polygon(p, zones.get(k, [])), k) for k in ZONE_KEYS), default=(float("inf"), None))
+    return best[1] if best[0] <= tolerance else None
 
 
 def count_people(

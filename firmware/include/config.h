@@ -13,6 +13,10 @@ static const uint8_t RELAY_PINS[8] = {18, 19, 21, 22, 23, 25, 26, 27};
 static const uint8_t SWITCH_PINS[8] = {13, 14, 32, 33, 34, 35, 39, 5};
 static const bool SWITCH_INTERNAL_PULLUP[8] = {true, true, true, true, false, false, false, true};
 #define SWITCH_DEBOUNCE_MS 50
+// Which wall-switch inputs are wired. An unwired input on GPIO 34/35/39 floats and reads as
+// "switch ON", forcing that relay on (rule 2) — so it must be disabled until its switch and
+// 10 kΩ pull-up are fitted. Set a channel to true once its switch is wired. (Found 2026-11-23.)
+static const bool SWITCH_ENABLED[8] = {true, true, true, true, false, false, false, true};
 
 // ---- Sensors
 #define DS18B20_PIN 4

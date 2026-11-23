@@ -190,18 +190,23 @@ class RoomViewModel(private val repo: RoomRepository, online: Flow<Boolean>) : V
         val room = s.room ?: return
         if (!canRemoteControl(s.settings)) return  // FR-A4
         val key = "relay-$channel"
+        val before = s.relays.firstOrNull { it.channel == channel }?.remoteOn ?: return
+        // Show the new state at once (slow hotspot networks made the buttons feel dead);
+        // put it back if the server refuses.
+        fun show(v: Boolean) = _state.update { st ->
+            st.copy(relays = st.relays.map {
+                if (it.channel == channel) it.copy(remoteOn = v, updatedAt = Instant.now().toString()) else it
+            })
+        }
         viewModelScope.launch {
             _state.update { it.copy(busy = it.busy + key) }
+            show(on)
             try {
                 repo.setRemote(room.id, channel, on)
-                _state.update { st ->
-                    st.copy(relays = st.relays.map {
-                        if (it.channel == channel) it.copy(remoteOn = on, updatedAt = Instant.now().toString()) else it
-                    })
-                }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                show(before)
                 _state.update { it.copy(message = "Couldn't change relay $channel: ${friendly(e)}") }
             } finally {
                 _state.update { it.copy(busy = it.busy - key) }
@@ -211,14 +216,16 @@ class RoomViewModel(private val repo: RoomRepository, online: Flow<Boolean>) : V
 
     fun setAutomation(enabled: Boolean) {
         val room = _state.value.room ?: return
+        val before = _state.value.settings?.automationEnabled ?: return
         viewModelScope.launch {
-            _state.update { it.copy(busy = it.busy + "automation") }
+            // Flip the switch at once; undo if the server refuses.
+            _state.update { st -> st.copy(busy = st.busy + "automation", settings = st.settings?.copy(automationEnabled = enabled)) }
             try {
                 repo.setAutomation(room.id, enabled)
-                _state.update { st -> st.copy(settings = st.settings?.copy(automationEnabled = enabled)) }
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {
+                _state.update { st -> st.copy(settings = st.settings?.copy(automationEnabled = before)) }
                 _state.update { it.copy(message = "Couldn't change automation: ${friendly(e)}") }
             } finally {
                 _state.update { it.copy(busy = it.busy - "automation") }

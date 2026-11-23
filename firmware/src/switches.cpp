@@ -21,6 +21,10 @@ void switchesBegin() {
 void switchesRead(bool out[8]) {
   uint32_t now = millis();
   for (int i = 0; i < 8; i++) {
+    if (!SWITCH_ENABLED[i]) {  // not wired: never "ON" (a floating pin would force the relay)
+      out[i] = false;
+      continue;
+    }
     bool closed = digitalRead(SWITCH_PINS[i]) == LOW;  // switch to GND = ON
     out[i] = debouncers[i].update(closed, now);
   }

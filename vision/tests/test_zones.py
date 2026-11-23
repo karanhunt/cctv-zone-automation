@@ -80,3 +80,31 @@ def test_P10_unused_zones_and_many_corners():
     assert zone_of((0.2, 0.8), z) == "A"
     assert zone_of((0.9, 0.9), z) is None
     assert count_people([box(0.2, 0.8), box(0.9, 0.9)], 640, 480, z) == {"A": 1, "B": 0, "C": 0, "D": 0}
+
+
+
+# ---- person close to the camera / hand-drawn edges (found with a webcam, 2026-11-23) ----
+
+from zones import distance_to_polygon  # noqa: E402
+
+WEBCAM_A = parse_zones({"A": [[0.03, 0.02], [0.34, 0.02], [0.43, 0.96], [0.02, 0.98]]})
+
+
+def test_box_cut_off_at_the_bottom_uses_middle_of_body():
+    # 640×480 frame, person close to the webcam: box goes to the frame bottom
+    box = {"x1": 20, "y1": 90, "x2": 330, "y2": 480}
+    assert person_point(box, 640, 480) == pytest.approx((175 / 640, 285 / 480))
+    assert count_people([box], 640, 480, WEBCAM_A)["A"] == 1
+
+
+def test_normal_box_still_uses_feet():
+    box = {"x1": 100, "y1": 100, "x2": 200, "y2": 400}
+    assert person_point(box, 640, 480) == pytest.approx((150 / 640, 400 / 480))
+
+
+def test_point_just_outside_a_zone_counts_for_the_nearest_zone():
+    z = parse_zones({"A": [[0.1, 0.1], [0.4, 0.1], [0.4, 0.9], [0.1, 0.9]], "B": [[0.6, 0.1], [0.9, 0.1], [0.9, 0.9], [0.6, 0.9]]})
+    assert zone_of((0.42, 0.5), z) == "A"           # 0.02 outside A
+    assert zone_of((0.58, 0.5), z) == "B"           # 0.02 outside B
+    assert zone_of((0.5, 0.5), z) is None           # 0.10 from both
+    assert distance_to_polygon((0.25, 0.5), z["A"]) == 0
