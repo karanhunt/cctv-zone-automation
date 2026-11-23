@@ -141,7 +141,7 @@ private fun MainScaffold(container: AppContainer, authVm: AuthViewModel, roomVm:
                     "Retry", roomVm::refresh,
                 )
                 else -> when (Tab.entries[tab]) {
-                    Tab.DASHBOARD -> DashboardScreen(state, roomVm::setAutomation)
+                    Tab.DASHBOARD -> DashboardScreen(state, roomVm::setAutomation, roomVm::requestSnapshot, roomVm::closeSnapshot)
                     Tab.APPLIANCES -> AppliancesScreen(state, roomVm::setRemote)
                     Tab.SETTINGS -> SettingsScreen(state, roomVm::saveSettings)
                     Tab.HISTORY -> {

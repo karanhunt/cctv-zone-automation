@@ -1,6 +1,17 @@
 package com.karanhunt.zonecontrol.ui
 
+import android.graphics.BitmapFactory
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.remember
+import androidx.compose.ui.graphics.asImageBitmap
+import com.karanhunt.zonecontrol.domain.parseInstant
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -35,7 +46,12 @@ import java.util.Locale
 /** FR-A2: device status, automation switch, 2×2 zone grid, latest sensors. */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun DashboardScreen(state: RoomUiState, onAutomation: (Boolean) -> Unit) {
+fun DashboardScreen(
+    state: RoomUiState,
+    onAutomation: (Boolean) -> Unit,
+    onShowCamera: () -> Unit = {},
+    onCloseCamera: () -> Unit = {},
+) {
     val esp = state.device("esp32")
     val vision = state.device("vision")
     val espOnline = isOnline(esp?.lastSeenAt, state.now)
@@ -84,6 +100,24 @@ fun DashboardScreen(state: RoomUiState, onAutomation: (Boolean) -> Unit) {
                 )
             }
         }
+
+        // P11: camera snapshot on request
+        Card(Modifier.fillMaxWidth()) {
+            Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text("Camera check", style = MaterialTheme.typography.titleMedium)
+                    Text(
+                        "One picture from the classroom PC with the zones drawn. Deleted after 10 minutes.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                Button(
+                    onClick = onShowCamera,
+                    enabled = camera == CameraStatus.OK && state.online && state.snapshot !is SnapshotUi.Waiting,
+                ) { Text("Show camera") }
+            }
+        }
+        SnapshotDialog(state.snapshot, onCloseCamera)
 
         // Zones
         Text("Zones", style = MaterialTheme.typography.titleMedium)
@@ -148,6 +182,40 @@ private fun ZoneTile(key: String, zone: Zone?, stale: Boolean, modifier: Modifie
             )
         }
     }
+}
+
+@Composable
+private fun SnapshotDialog(snap: SnapshotUi, onClose: () -> Unit) {
+    if (snap is SnapshotUi.Hidden) return
+    AlertDialog(
+        onDismissRequest = onClose,
+        confirmButton = { TextButton(onClick = onClose) { Text("Close") } },
+        title = { Text("Camera") },
+        text = {
+            when (snap) {
+                is SnapshotUi.Waiting -> Row(verticalAlignment = Alignment.CenterVertically) {
+                    CircularProgressIndicator(Modifier.size(24.dp))
+                    Spacer(Modifier.width(12.dp))
+                    Text("Asking the classroom PC for a picture…")
+                }
+                is SnapshotUi.Failed -> Text(snap.message, color = StatusColors.bad)
+                is SnapshotUi.Ready -> {
+                    val bitmap = remember(snap) { BitmapFactory.decodeByteArray(snap.jpeg, 0, snap.jpeg.size) }
+                    Column {
+                        if (bitmap != null) {
+                            Image(bitmap.asImageBitmap(), contentDescription = "Classroom camera snapshot",
+                                modifier = Modifier.fillMaxWidth())
+                        } else {
+                            Text("The picture could not be shown.", color = StatusColors.bad)
+                        }
+                        Spacer(Modifier.height(8.dp))
+                        Text("Taken ${formatTime(parseInstant(snap.takenAt))}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+                SnapshotUi.Hidden -> {}
+            }
+        },
+    )
 }
 
 @Composable

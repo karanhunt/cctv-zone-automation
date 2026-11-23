@@ -33,6 +33,7 @@ class SyncResult:
     settings: Settings
     sensors: Sensors
     assignment: Assignment | None = None  # zone → relay assignment from the PC app (P10.1)
+    snapshot_requested: bool = False       # someone pressed "Show camera" in the app (P11)
 
 
 def build_body(
@@ -41,12 +42,15 @@ def build_body(
     zones: Mapping[str, Mapping[str, object]] | None,
     auto: Sequence[bool] | None,
     camera_moved: bool = False,
+    snapshot_jpeg: str | None = None,
 ) -> dict[str, object]:
     """Request body. With the camera down (or zones/auto withheld) only health is sent,
     so the server keeps the last zones and auto_on (FR-V8)."""
     body: dict[str, object] = {"camera_ok": camera_ok, "fps": None if fps is None else round(fps, 2)}
     if camera_moved:
         body["camera_moved"] = True
+    if snapshot_jpeg and camera_ok:
+        body["snapshot_jpeg"] = snapshot_jpeg
     if camera_ok:
         if zones is None or auto is None:
             raise ValueError("zones and auto are required when camera_ok is true")
@@ -60,7 +64,7 @@ def parse_response(data: Any) -> SyncResult:
             or not isinstance(data.get("sensors"), dict):
         raise ValueError("unexpected response shape")
     return SyncResult(Settings.from_dict(data["settings"]), Sensors.from_dict(data["sensors"]),
-                      parse_assignment(data.get("relays")))
+                      parse_assignment(data.get("relays")), data.get("snapshot_requested") is True)
 
 
 class VisionCloud:
@@ -82,8 +86,9 @@ class VisionCloud:
         zones: Mapping[str, Mapping[str, object]] | None = None,
         auto: Sequence[bool] | None = None,
         camera_moved: bool = False,
+        snapshot_jpeg: str | None = None,
     ) -> SyncResult | None:
-        body = build_body(camera_ok, fps, zones, auto, camera_moved)
+        body = build_body(camera_ok, fps, zones, auto, camera_moved, snapshot_jpeg)
         try:
             resp = self._session.post(self._url, json=body, headers=self._headers, timeout=self._timeout)
         except Exception as e:  # requests.RequestException and anything below it

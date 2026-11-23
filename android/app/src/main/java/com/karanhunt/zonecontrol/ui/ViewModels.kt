@@ -18,7 +18,9 @@ import com.karanhunt.zonecontrol.data.Zone
 import com.karanhunt.zonecontrol.domain.SettingsForm
 import com.karanhunt.zonecontrol.domain.Validation
 import com.karanhunt.zonecontrol.domain.canRemoteControl
+import com.karanhunt.zonecontrol.domain.SNAPSHOT_WAIT_S
 import com.karanhunt.zonecontrol.domain.friendlyError
+import com.karanhunt.zonecontrol.domain.snapshotAnswers
 import com.karanhunt.zonecontrol.domain.validate
 import io.github.jan.supabase.auth.status.SessionStatus
 import kotlinx.coroutines.CancellationException
@@ -91,8 +93,17 @@ data class RoomUiState(
     val online: Boolean = true,
     val busy: Set<String> = emptySet(),
     val message: String? = null,
+    val snapshot: SnapshotUi = SnapshotUi.Hidden,
 ) {
     fun device(kind: String): Device? = devices.firstOrNull { it.kind == kind }
+}
+
+/** P11: the "Show camera" window. */
+sealed interface SnapshotUi {
+    data object Hidden : SnapshotUi
+    data object Waiting : SnapshotUi
+    data class Ready(val jpeg: ByteArray, val takenAt: String?) : SnapshotUi
+    data class Failed(val message: String) : SnapshotUi
 }
 
 class RoomViewModel(private val repo: RoomRepository, online: Flow<Boolean>) : ViewModel() {
@@ -212,6 +223,44 @@ class RoomViewModel(private val repo: RoomRepository, online: Flow<Boolean>) : V
                 _state.update { it.copy(busy = it.busy - key) }
             }
         }
+    }
+
+    private var snapshotJob: Job? = null
+
+    /** P11: ask the PC for a snapshot and wait for it (up to SNAPSHOT_WAIT_S). */
+    fun requestSnapshot() {
+        val room = _state.value.room ?: return
+        snapshotJob?.cancel()
+        snapshotJob = viewModelScope.launch {
+            _state.update { it.copy(snapshot = SnapshotUi.Waiting) }
+            try {
+                val asked = Instant.now()
+                repo.requestSnapshot(room.id)
+                val until = asked.plusSeconds(SNAPSHOT_WAIT_S)
+                while (Instant.now().isBefore(until)) {
+                    delay(1_500)
+                    val s = repo.snapshot(room.id)
+                    if (s?.imageJpeg != null && snapshotAnswers(asked, s.takenAt)) {
+                        val bytes = java.util.Base64.getDecoder().decode(s.imageJpeg)
+                        _state.update { it.copy(snapshot = SnapshotUi.Ready(bytes, s.takenAt)) }
+                        return@launch
+                    }
+                }
+                _state.update {
+                    it.copy(snapshot = SnapshotUi.Failed(
+                        "No picture from the classroom PC. Is the vision worker running and the camera OK?"))
+                }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                _state.update { it.copy(snapshot = SnapshotUi.Failed(friendly(e))) }
+            }
+        }
+    }
+
+    fun closeSnapshot() {
+        snapshotJob?.cancel()
+        _state.update { it.copy(snapshot = SnapshotUi.Hidden) }  // the picture is dropped from memory
     }
 
     fun setAutomation(enabled: Boolean) {

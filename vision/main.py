@@ -58,7 +58,7 @@ class _Detector(Protocol):
 
 class _Cloud(Protocol):
     def sync(self, camera_ok: bool, fps: float | None, zones: Any = None, auto: Any = None,
-             camera_moved: bool = False) -> Any: ...
+             camera_moved: bool = False, snapshot_jpeg: str | None = None) -> Any: ...
 
 
 @dataclass
@@ -92,6 +92,9 @@ class Worker:
         self._camera_was_ok: bool | None = None
         self._last_sync_at: float | None = None
         self.view = StepView()
+        self._snapshot_wanted = False
+        self._last_snapshot_at: float | None = None
+        self.snapshot_maker: Callable[..., str | None] | None = None  # set in main(); tests use a fake
 
     # ---- state helpers ----
 
@@ -115,6 +118,26 @@ class Worker:
     def warmed_up(self, now: float) -> bool:
         return (self._first_frame_at is not None
                 and now - self._first_frame_at >= self.settings.occupied_confirm_s + GAP_TOLERANCE_S)
+
+    def _snapshot(self, now: float) -> str | None:
+        """JPEG for the app if one was requested (at most one per MIN_INTERVAL_S)."""
+        from snapshot import MIN_INTERVAL_S
+
+        if not self._snapshot_wanted or self.snapshot_maker is None or self.view.image is None:
+            return None
+        if self._last_snapshot_at is not None and now - self._last_snapshot_at < MIN_INTERVAL_S:
+            return None
+        self._snapshot_wanted = False
+        self._last_snapshot_at = now
+        try:
+            img = self.snapshot_maker(self.view.image, self.zones, self.view.people, self.tracker.occupied(),
+                                      self.view.counts)
+        except Exception as e:  # never let a picture break the loop
+            log.warning("snapshot failed: %s", type(e).__name__)
+            return None
+        if img:
+            log.info("snapshot sent (%d kB)", len(img) * 3 // 4 // 1024)
+        return img
 
     # ---- one loop iteration ----
 
@@ -164,7 +187,11 @@ class Worker:
         if self.cloud is None:
             return
         if camera_ok:
-            res = self.cloud.sync(True, self.fps, self.tracker.as_payload(), self.auto)
+            snap = self._snapshot(now)
+            if snap is not None:
+                res = self.cloud.sync(True, self.fps, self.tracker.as_payload(), self.auto, snapshot_jpeg=snap)
+            else:
+                res = self.cloud.sync(True, self.fps, self.tracker.as_payload(), self.auto)
         elif self.camera_moved:
             res = self.cloud.sync(False, 0.0, camera_moved=True)
         else:
@@ -173,6 +200,7 @@ class Worker:
             if res.settings != self.settings:
                 log.info("settings updated from server")
             self.settings = res.settings
+            self._snapshot_wanted = bool(getattr(res, "snapshot_requested", False))
             if res.assignment is not None and res.assignment != self.assignment:
                 log.info("zone/relay assignment updated from server")
                 self.assignment = res.assignment
@@ -261,7 +289,11 @@ def main(argv: list[str] | None = None) -> int:
     try:
         ref = Reference.load(ZONES_REF_PATH)
         log.info("zone alignment %s", "on" if ref is not None else "off (no zones_ref.npz; save zones in the setup app)")
-        run(Worker(camera, detector, cloud, zones, aligner=ZoneAligner(zones, ref)), args.max_fps, args.debug)
+        from snapshot import make_snapshot
+
+        worker = Worker(camera, detector, cloud, zones, aligner=ZoneAligner(zones, ref))
+        worker.snapshot_maker = make_snapshot
+        run(worker, args.max_fps, args.debug)
     except KeyboardInterrupt:
         log.info("stopped by user")
     finally:

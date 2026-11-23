@@ -468,6 +468,16 @@ class LogicTest {
         assertNull(r.zoneKey)
     }
 
+    // ---------- P11: camera snapshot ----------
+
+    @Test fun snapshot_answers_only_a_picture_taken_after_the_request() {
+        val asked = Instant.parse("2026-11-23T10:00:00Z")
+        assertTrue(snapshotAnswers(asked, "2026-11-23T10:00:05.123+00:00"))
+        assertTrue(snapshotAnswers(asked, "2026-11-23T09:59:59+00:00"))   // clock skew allowed
+        assertFalse(snapshotAnswers(asked, "2026-11-23T09:55:00+00:00"))  // an older picture
+        assertFalse(snapshotAnswers(asked, null))
+    }
+
     @Test fun sourceLabel_maps_every_db_source() {
         assertEquals("Wall switch", sourceLabel("manual"))
         assertEquals("Automation", sourceLabel("auto"))

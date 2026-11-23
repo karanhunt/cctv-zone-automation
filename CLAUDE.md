@@ -107,7 +107,7 @@ Platform is Windows. Scripts should work in PowerShell or be written in Python.
 5. **Missing data is not an empty room.** Camera, worker, sensor or network failure → hold the last state and show a warning. Never switch off because data is missing.
 6. **Turning automation off changes nothing physically** (`auto_on` is copied into `remote_on`).
 7. **Safe boot.** Relays OFF at power-up (set pin level before `pinMode`; most modules are active-LOW).
-8. **Video never leaves the PC.** Only zone counts are uploaded. Don't save frames by default.
+8. **Video never leaves the PC.** Only zone counts are uploaded. Don't save frames by default. *Only exception (PRD K10, 2026-11-23):* one small snapshot (640 px JPEG with the zone overlay) when a room member taps "Show camera"; only the latest is kept and it is erased after 10 minutes.
 9. **Secrets.** The service-role key lives only in Edge Function secrets. ESP32 and PC use their own device keys (only SHA-256 hash in DB). App uses the anon key + user login. RLS on every table. Never commit `.env`, `secrets.h`, `local.properties`.
 10. **Mains safety.** Develop with LED/low-voltage loads. Mains wiring only in P8.3 by/with a qualified electrician.
 

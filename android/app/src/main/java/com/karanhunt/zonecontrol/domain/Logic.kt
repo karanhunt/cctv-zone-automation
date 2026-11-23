@@ -234,3 +234,13 @@ fun sourceLabel(source: String?): String = when (source) {
     "system" -> "System"
     else -> ""
 }
+
+// ---------- camera snapshot (P11) ----------
+
+const val SNAPSHOT_WAIT_S = 25L
+
+/** The snapshot answers our request if it was taken at or after the request time. */
+fun snapshotAnswers(requestedAt: Instant, takenAt: String?): Boolean {
+    val taken = parseInstant(takenAt) ?: return false
+    return !taken.isBefore(requestedAt.minusSeconds(2))  // allow small clock differences
+}

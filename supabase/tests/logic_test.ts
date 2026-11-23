@@ -13,6 +13,8 @@ import {
   type RelayRow,
   sensorsFromReport,
   shouldStoreSensorRow,
+  snapshotExpired,
+  snapshotWanted,
 } from "../functions/_shared/logic.ts";
 
 const relays = (auto: boolean[], remote: boolean[]): RelayRow[] =>
@@ -93,7 +95,7 @@ test("vision body: PRD example parses", () => {
 
 test("vision body: camera down freezes (zones/auto ignored, may be omitted)", () => {
   assert.deepEqual(parseVisionBody({ camera_ok: false, fps: 0 }),
-    { camera_ok: false, camera_moved: false, fps: 0, zones: null, auto: null });
+    { camera_ok: false, camera_moved: false, snapshot_jpeg: null, fps: 0, zones: null, auto: null });
   const b = parseVisionBody({ camera_ok: false, zones: ZONES, auto: AUTO });
   assert.equal(b.zones, null);
   assert.equal(b.auto, null);
@@ -175,4 +177,34 @@ test("vision-config: only changed rows are written", () => {
   ] as const;
   const changes = relayConfigChanges([...current], parseVisionConfigBody({ relays: CFG })!);
   assert.deepEqual(changes.map((c) => c.channel), [1, 8]);
+});
+
+// ---------- P11: snapshot on request ----------
+
+const JPEG = "/9j/" + "A".repeat(200);
+
+test("snapshot: optional JPEG base64 accepted, junk rejected", () => {
+  assert.equal(parseVisionBody({ camera_ok: true, fps: 3, zones: ZONES, auto: AUTO, snapshot_jpeg: JPEG }).snapshot_jpeg, JPEG);
+  assert.equal(parseVisionBody({ camera_ok: true, fps: 3, zones: ZONES, auto: AUTO }).snapshot_jpeg, null);
+  const badBody = (v: unknown) => assert.throws(() => parseVisionBody({ camera_ok: true, fps: 3, zones: ZONES, auto: AUTO, snapshot_jpeg: v }), ApiError);
+  badBody("not base64 !!" + "A".repeat(200));
+  badBody("iVBOR" + "A".repeat(200));            // PNG, not JPEG
+  badBody("/9j/" + "A".repeat(400_001));
+  badBody(42);
+});
+
+test("snapshot: wanted only for a fresh, unanswered request", () => {
+  const now = Date.parse("2026-11-23T10:00:00Z");
+  assert.equal(snapshotWanted(null, null, now), false);
+  assert.equal(snapshotWanted("2026-11-23T09:59:50Z", null, now), true);
+  assert.equal(snapshotWanted("2026-11-23T09:59:50Z", "2026-11-23T09:59:55Z", now), false);   // answered
+  assert.equal(snapshotWanted("2026-11-23T09:59:50Z", "2026-11-23T09:50:00Z", now), true);    // old picture
+  assert.equal(snapshotWanted("2026-11-23T09:57:00Z", null, now), false);                     // stale request
+});
+
+test("snapshot: erased after 10 minutes", () => {
+  const now = Date.parse("2026-11-23T10:00:00Z");
+  assert.equal(snapshotExpired(null, now), false);
+  assert.equal(snapshotExpired("2026-11-23T09:55:00Z", now), false);
+  assert.equal(snapshotExpired("2026-11-23T09:49:59Z", now), true);
 });

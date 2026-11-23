@@ -459,6 +459,9 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 ### [~] P10.4 Setup app + .exe
 > _Status 2026-11-22:_ `vision/app.py` (Camera / Zones / Relays / Run tabs), driven end to end on this PC (video source, zones, test detection, relay save to the live server, worker start). `build_exe.py` → `dist/ZoneControl` (184 MB, zip 80 MB, ONNX via OpenCV, no PyTorch); packaged worker tested (4 fps, zones A–C). 124 vision tests. **Left:** install on the CCTV server PC with the real recorder.
 
+### [~] P11 Camera snapshot in the app (added 2026-11-23, PRD K10)
+> _Status 2026-11-23:_ Migration `0006` (`snapshots`, `request_snapshot()`), `vision-sync` stores/erases it and returns `snapshot_requested`; worker `snapshot.py`; Android *Show camera* card + window. Tests: DB 9 new, logic 21, vision 131, Android 59. Live: request → worker (packaged exe + webcam) → 27 kB image within ~10 s. **Left:** tap it on the phone.
+
 ---
 
 ## Phase 9 — Evaluation & demo

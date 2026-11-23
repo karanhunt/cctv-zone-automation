@@ -85,3 +85,11 @@ data class SensorReading(
     val ldr: Int? = null,
     @SerialName("recorded_at") val recordedAt: String,
 )
+
+/** P11: the latest camera snapshot of the room (only on request; erased after 10 min). */
+@Serializable
+data class Snapshot(
+    @SerialName("requested_at") val requestedAt: String? = null,
+    @SerialName("taken_at") val takenAt: String? = null,
+    @SerialName("image_jpeg") val imageJpeg: String? = null,
+)

@@ -100,6 +100,7 @@ Everything is **state, not commands**. Nobody sends "toggle". Re-sending the sam
 | K7 | Missing data never means "empty room". Camera/sensor/network failures **hold the last state** and show a warning. | Avoids switching off lights on people. |
 | K8 | Turning automation OFF copies current `auto_on` into `remote_on`. | Switching modes never causes a sudden physical change. |
 | K9 | ~~Fixed mapping~~ → **changed 2026-11-22:** zones (any shape, A–D, may be unused) are drawn and each relay is assigned a zone (or none), name and kind in the Windows setup app (`vision/app.py`), stored in `relays` via `vision-config`. The §7 table is the default. Small camera shifts are corrected (ORB features, no image saved); a big move holds state and reports "Camera moved". | Real classrooms differ; re-calibration without code changes. |
+| K10 | **Camera snapshot on request (decided 2026-11-23).** A room member taps *Show camera*; the PC worker sends one 640 px JPEG with zones, boxes and counts drawn on it (≤ 300 kB) with its next sync. Stored in `snapshots` (one row per room, RLS: members read; requests only via `request_snapshot()`), replaced by the next one and erased 10 minutes after it was taken. No video stream, no history. | Staff can verify the zones from the phone without streaming classroom video (minors) to the internet. |
 
 ## 7. Zones and relay mapping
 

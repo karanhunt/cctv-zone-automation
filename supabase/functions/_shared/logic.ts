@@ -123,6 +123,8 @@ export interface VisionBody {
   camera_ok: boolean;
   /** The worker found the camera view shifted beyond what it can correct (P10.3). */
   camera_moved: boolean;
+  /** One JPEG (base64) sent because a snapshot was requested (P11), else null. */
+  snapshot_jpeg: string | null;
   fps: number | null;
   /** null when camera_ok is false (server keeps old values). */
   zones: Record<ZoneKey, ZoneState> | null;
@@ -131,7 +133,8 @@ export interface VisionBody {
 
 export function parseVisionBody(body: unknown): VisionBody {
   if (!isObject(body)) throw bad("body must be a JSON object");
-  rejectUnknown(body, ["camera_ok", "camera_moved", "fps", "zones", "auto"]);
+  rejectUnknown(body, ["camera_ok", "camera_moved", "fps", "zones", "auto", "snapshot_jpeg"]);
+  const snapshot_jpeg = parseSnapshot(body.snapshot_jpeg);
   if (typeof body.camera_ok !== "boolean") throw bad("'camera_ok' must be a boolean");
   if (body.camera_moved !== undefined && typeof body.camera_moved !== "boolean") {
     throw bad("'camera_moved' must be a boolean");
@@ -140,7 +143,7 @@ export function parseVisionBody(body: unknown): VisionBody {
   const fps = numberOrNull(body, "fps", 0, 120);
 
   // Camera down: freeze. Ignore any zones/auto that were sent (PRD FR-V8, K7).
-  if (!body.camera_ok) return { camera_ok: false, camera_moved, fps, zones: null, auto: null };
+  if (!body.camera_ok) return { camera_ok: false, camera_moved, snapshot_jpeg: null, fps, zones: null, auto: null };
 
   const z = body.zones;
   if (!isObject(z)) throw bad("'zones' is required when camera_ok is true");
@@ -157,7 +160,38 @@ export function parseVisionBody(body: unknown): VisionBody {
     }
     zones[key] = { occupied: s.occupied, person_count: n };
   }
-  return { camera_ok: true, camera_moved, fps, zones, auto: boolArray8(body, "auto") };
+  return { camera_ok: true, camera_moved, snapshot_jpeg, fps, zones, auto: boolArray8(body, "auto") };
+}
+
+// ---------- snapshot on request (P11) ----------
+
+export const SNAPSHOT_MAX_CHARS = 400_000;    // base64 of a ~300 kB JPEG (DB check matches)
+export const SNAPSHOT_REQUEST_TTL_MS = 120_000; // a request older than this is ignored
+export const SNAPSHOT_KEEP_MS = 600_000;        // the image is erased 10 minutes after it was taken
+
+function parseSnapshot(v: unknown): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string" || v.length < 100 || v.length > SNAPSHOT_MAX_CHARS || !/^[A-Za-z0-9+/]+=*$/.test(v)) {
+    throw bad(`'snapshot_jpeg' must be base64 text of at most ${SNAPSHOT_MAX_CHARS} characters`);
+  }
+  if (!v.startsWith("/9j/")) throw bad("'snapshot_jpeg' must be a JPEG");
+  return v;
+}
+
+/** Should the worker send a snapshot now? Fresh request not answered yet. */
+export function snapshotWanted(requestedAt: string | null, takenAt: string | null, nowMs: number): boolean {
+  if (!requestedAt) return false;
+  const req = Date.parse(requestedAt);
+  if (Number.isNaN(req) || nowMs - req > SNAPSHOT_REQUEST_TTL_MS) return false;
+  const taken = takenAt ? Date.parse(takenAt) : NaN;
+  return Number.isNaN(taken) || taken < req;
+}
+
+/** Has the stored image passed its 10-minute life? */
+export function snapshotExpired(takenAt: string | null, nowMs: number): boolean {
+  if (!takenAt) return false;
+  const t = Date.parse(takenAt);
+  return !Number.isNaN(t) && nowMs - t > SNAPSHOT_KEEP_MS;
 }
 
 // ---------- vision-config body (P10.1: zone → relay assignment from the PC app) ----------

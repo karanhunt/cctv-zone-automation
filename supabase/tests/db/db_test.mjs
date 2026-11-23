@@ -54,7 +54,7 @@ async function expectError(uid, sql) {
 }
 const count = async (sql) => Number((await db.query(sql)).rows[0].n);
 
-ok("8 tables", (await count(`select count(*) n from pg_tables where schemaname='public'`)) === 8);
+ok("9 tables", (await count(`select count(*) n from pg_tables where schemaname='public'`)) === 9);
 ok("4 zones, 8 relays, 2 devices", (await count(`select (select count(*) from zones)*100+(select count(*) from relays)*10+(select count(*) from devices) n`)) === 482);
 
 // RLS reads
@@ -111,6 +111,17 @@ ok("realtime tables", (await count(`select count(*) n from pg_publication_tables
 
 // Unset device keys
 ok("bad key_hash rejected", await db.query(`update devices set key_hash='abc' where kind='esp32'`).then(() => false, () => true));
+
+// P11: snapshot on request
+ok("member can request a snapshot", await asUser(U1, `select public.request_snapshot('${ROOM}') t`).then(() => true, () => false));
+ok("request stored", (await count(`select count(*) n from snapshots where room_id='${ROOM}' and requested_at is not null and requested_by='${U1}'`)) === 1);
+ok("non-member cannot request", await expectError(U2, `select public.request_snapshot('${ROOM}')`));
+ok("member cannot write the image", await expectError(U1, `update snapshots set image_jpeg='x' where room_id='${ROOM}'`));
+ok("member cannot insert snapshots", await expectError(U1, `insert into snapshots (room_id) values ('00000000-0000-0000-0000-000000000002')`));
+await db.exec(`update snapshots set image_jpeg='abc', taken_at=now() where room_id='${ROOM}'`);
+ok("member reads own room snapshot", (await asUser(U1, `select image_jpeg from snapshots`)).rows.length === 1);
+ok("other user sees no snapshot", (await asUser(U2, `select * from snapshots`)).rows.length === 0);
+ok("image size limit", await db.query(`update snapshots set image_jpeg=repeat('a', 400001) where room_id='${ROOM}'`).then(() => false, () => true));
 
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 process.exit(fails ? 1 : 0);

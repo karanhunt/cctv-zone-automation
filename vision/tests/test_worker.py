@@ -57,14 +57,17 @@ class FakeCloud:
         self.sensors = sensors
         self.settings = settings
 
-    def sync(self, camera_ok, fps, zones=None, auto=None, camera_moved=False):
+    def sync(self, camera_ok, fps, zones=None, auto=None, camera_moved=False, snapshot_jpeg=None):
         call = {"camera_ok": camera_ok, "fps": fps, "zones": zones, "auto": auto}
         if camera_moved:
             call["camera_moved"] = True
+        if snapshot_jpeg:
+            call["snapshot_jpeg"] = snapshot_jpeg
         self.calls.append(call)
         if self.fail:
             return None
-        return SyncResult(self.settings, self.sensors, getattr(self, "assignment", None))
+        return SyncResult(self.settings, self.sensors, getattr(self, "assignment", None),
+                          getattr(self, "snapshot_requested", False))
 
 
 def make(cloud=None):
@@ -225,3 +228,44 @@ def test_P10_one_failed_check_holds_at_once_without_reporting_moved():
     assert cloud.calls[-1]["camera_ok"] is False and "camera_moved" not in cloud.calls[-1]
     run(w, 62, 75)                        # re-check at 70 succeeds
     assert not w.aligner.holding and cloud.calls[-1]["camera_ok"] is True
+
+
+# ---------- P11: snapshot on request ----------
+
+def test_P11_snapshot_sent_once_when_requested():
+    w, cam, det, cloud = make()
+    made = []
+    w.snapshot_maker = lambda img, zones, people, occ, counts: made.append(1) or "/9j/" + "A" * 200
+    run(w, 0, 10)
+    assert not any("snapshot_jpeg" in c for c in cloud.calls)      # nobody asked
+    cloud.snapshot_requested = True
+    run(w, 10, 14)
+    cloud.snapshot_requested = False
+    run(w, 14, 30)
+    sent = [c for c in cloud.calls if "snapshot_jpeg" in c]
+    assert len(sent) == 1 and len(made) == 1
+    assert sent[0]["camera_ok"] is True
+
+
+def test_P11_snapshot_rate_limited_and_never_while_camera_down():
+    w, cam, det, cloud = make()
+    w.snapshot_maker = lambda *a: "/9j/" + "A" * 200
+    cloud.snapshot_requested = True
+    run(w, 0, 30)                     # asked on every sync for 25 s
+    assert 1 <= len([c for c in cloud.calls if "snapshot_jpeg" in c]) <= 3   # at most 1 per 10 s
+    cam.ok = False
+    n = len([c for c in cloud.calls if "snapshot_jpeg" in c])
+    run(w, 30, 50)
+    assert len([c for c in cloud.calls if "snapshot_jpeg" in c]) == n
+
+
+def test_P11_snapshot_failure_does_not_break_the_loop():
+    w, cam, det, cloud = make()
+
+    def boom(*a):
+        raise RuntimeError("encoder")
+
+    w.snapshot_maker = boom
+    cloud.snapshot_requested = True
+    run(w, 0, 20)
+    assert cloud.calls and not any("snapshot_jpeg" in c for c in cloud.calls)

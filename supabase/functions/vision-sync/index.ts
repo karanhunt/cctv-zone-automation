@@ -3,7 +3,7 @@
 // gets back the room settings and the latest sensor values.
 import { authenticateDevice, serviceClient } from "../_shared/device_auth.ts";
 import { check, errorResponse, json, readJson } from "../_shared/http.ts";
-import { parseVisionBody, sensorsFromReport, ZONE_KEYS } from "../_shared/logic.ts";
+import { parseVisionBody, sensorsFromReport, snapshotExpired, snapshotWanted, ZONE_KEYS } from "../_shared/logic.ts";
 
 const SETTINGS_COLUMNS =
   "automation_enabled, temp_on_c, temp_off_c, co2_on_ppm, co2_off_ppm, light_on_below, light_off_above, occupied_confirm_s, vacant_off_s";
@@ -61,7 +61,26 @@ Deno.serve(async (req) => {
       await Promise.all(writes);
     }
 
-    // 3. Settings, latest sensors from the ESP32's last report, zone → relay assignment.
+    // 3. Snapshot on request (P11): store the one the worker sent; erase old ones.
+    const snapRes = await db.from("snapshots").select("requested_at, taken_at, image_jpeg").eq("room_id", room)
+      .maybeSingle();
+    const snap = check(snapRes, "read snapshot") as
+      { requested_at: string | null; taken_at: string | null; image_jpeg: string | null } | null;
+    let snapshotRequested = false;
+    if (body.snapshot_jpeg) {
+      check(
+        await db.from("snapshots")
+          .upsert({ room_id: room, taken_at: now.toISOString(), image_jpeg: body.snapshot_jpeg }),
+        "store snapshot",
+      );
+    } else if (snap) {
+      if (snap.image_jpeg && snapshotExpired(snap.taken_at, now.getTime())) {
+        check(await db.from("snapshots").update({ image_jpeg: null }).eq("room_id", room), "erase snapshot");
+      }
+      snapshotRequested = body.camera_ok && snapshotWanted(snap.requested_at, snap.taken_at, now.getTime());
+    }
+
+    // 4. Settings, latest sensors from the ESP32's last report, zone → relay assignment.
     const [settingsRes, espRes, mapRes] = await Promise.all([
       db.from("room_settings").select(SETTINGS_COLUMNS).eq("room_id", room).single(),
       db.from("devices").select("last_report, last_seen_at").eq("room_id", room).eq("kind", "esp32").maybeSingle(),
@@ -81,6 +100,7 @@ Deno.serve(async (req) => {
       sensors: sensorsFromReport(esp?.last_report ?? null, now.getTime()),
       relays,
       esp32_last_seen_at: esp?.last_seen_at ?? null,
+      snapshot_requested: snapshotRequested,
     });
   } catch (err) {
     return errorResponse(err);

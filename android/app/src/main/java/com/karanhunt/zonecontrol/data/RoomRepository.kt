@@ -3,6 +3,10 @@ package com.karanhunt.zonecontrol.data
 import com.karanhunt.zonecontrol.domain.ValidSettings
 import io.github.jan.supabase.SupabaseClient
 import io.github.jan.supabase.postgrest.from
+import io.github.jan.supabase.postgrest.postgrest
+import io.github.jan.supabase.postgrest.rpc
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import io.github.jan.supabase.postgrest.query.Columns
 import io.github.jan.supabase.postgrest.query.Order
 import io.github.jan.supabase.postgrest.query.filter.FilterOperator
@@ -86,6 +90,15 @@ class RoomRepository(private val supabase: SupabaseClient) {
     }
 
     /** Turning it off copies auto_on → remote_on in a DB trigger (K8). */
+    /** P11: ask the classroom PC for one snapshot (server function checks membership). */
+    suspend fun requestSnapshot(roomId: String) {
+        supabase.postgrest.rpc("request_snapshot", buildJsonObject { put("p_room_id", roomId) })
+    }
+
+    suspend fun snapshot(roomId: String): Snapshot? =
+        supabase.from("snapshots").select { filter { eq("room_id", roomId) } }
+            .decodeList<Snapshot>().firstOrNull()
+
     suspend fun setAutomation(roomId: String, enabled: Boolean) {
         supabase.from("room_settings").update({ set("automation_enabled", enabled) }) {
             filter { eq("room_id", roomId) }

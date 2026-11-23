@@ -44,3 +44,19 @@ def test_decode_empty_and_clipping():
     assert decode(head([(10, 10, 5, 5, 0.1, 0)]), 0.4, 1.0, 0, 0, 640, 640) == []
     p = decode(head([(5, 5, 40, 40, 0.9, 0)]), 0.4, 1.0, 0, 0, 640, 640)[0]
     assert p["x1"] == 0 and p["y1"] == 0
+
+
+def test_P11_make_snapshot_small_jpeg_with_overlay():
+    import base64
+
+    import cv2
+
+    from snapshot import SNAPSHOT_WIDTH, make_snapshot
+    from zones import parse_zones
+
+    img = (np.random.default_rng(1).random((1080, 1920, 3)) * 255).astype(np.uint8)
+    z = parse_zones({"A": [[0.1, 0.1], [0.5, 0.1], [0.5, 0.9], [0.1, 0.9]]})
+    b64 = make_snapshot(img, z, [{"x1": 300, "y1": 200, "x2": 500, "y2": 900, "conf": 0.9}], {"A": True}, {"A": 1})
+    raw = base64.b64decode(b64)
+    assert raw[:3] == b"\xff\xd8\xff" and len(b64) <= 400_000 and b64.startswith("/9j/")
+    assert cv2.imdecode(np.frombuffer(raw, np.uint8), cv2.IMREAD_COLOR).shape[1] == SNAPSHOT_WIDTH
