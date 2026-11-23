@@ -1,7 +1,6 @@
 import threading
 import time
 
-from calibrate import Clicks, normalise
 from camera import Camera
 from occupancy import OccupancyTracker
 
@@ -79,34 +78,6 @@ def test_camera_ok_goes_false_when_frames_get_stale():
 
 
 # ---------- calibrate.py click logic ----------
-
-def test_clicks_fill_zones_in_order():
-    c = Clicks()
-    for i in range(16):
-        c.add((i / 20, i / 20))
-    assert c.done and list(c.zones) == ["A", "B", "C", "D"]
-    assert all(len(p) == 4 for p in c.zones.values())
-    c.add((0.9, 0.9))                    # ignored once done
-    assert len(c.zones) == 4
-
-
-def test_clicks_undo_across_zone_boundary():
-    c = Clicks()
-    for i in range(4):
-        c.add((i / 10, 0.1))
-    assert c.zone == "B"
-    c.undo()                             # reopens A with 3 corners
-    assert c.zone == "A" and len(c.current) == 3
-    c.reset()
-    assert c.zone == "A" and c.current == []
-
-
-def test_normalise_clamps_to_frame():
-    assert normalise(320, 240, 640, 480) == (0.5, 0.5)
-    assert normalise(-5, 500, 640, 480) == (0.0, 1.0)
-
-
-# ---------- occupancy.resume ----------
 
 def test_resume_restarts_vacancy_timer_for_occupied_zones():
     tr = OccupancyTracker()

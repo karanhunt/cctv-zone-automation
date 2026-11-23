@@ -11,7 +11,8 @@ Scope: one room, one camera, 4 fans + 4 lights. Academic major project — keep 
 **Read before non-trivial work:**
 
 - [docs/PRD.md](docs/PRD.md) — requirements (FR-*), control logic, data model, API contract, acceptance tests T01–T18.
-- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — phases and stages (P0.1 … P9.4) with "Done when" checks and pseudocode (Appendix A).
+- [docs/IMPLEMENTATION_PLAN.md](docs/IMPLEMENTATION_PLAN.md) — phases and stages (P0.1 … P14) with "Done when" checks and pseudocode (Appendix A).
+- [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) — who talks to whom, which key lives where, install flow.
 
 ## Architecture in one picture
 
@@ -29,8 +30,9 @@ Zone mapping: default A → relays 1 (fan) + 5 (light), B → 2 + 6, C → 3 + 7
 ## Repository layout
 
 ```
-supabase/    migrations, seed.sql, Edge Functions (esp32-sync, vision-sync, _shared)
-vision/      Python worker: camera, detector, zones, occupancy, automation, cloud, calibrate
+supabase/    migrations, seed.sql, Edge Functions (esp32-sync, vision-sync, vision-config, _shared)
+vision/      Zone Control app (app.py, packaged ZoneControl.exe) + worker: camera, detector (ONNX), zones,
+             occupancy, automation, align, snapshot, cloud, esp32_tool (USB flashing/settings)
 firmware/    PlatformIO ESP32 project: relays, switches, sensors, cloud
 android/     Kotlin + Jetpack Compose app (MVVM: ui → ViewModel → data repository)
 docs/        PRD, implementation plan, wiring, testing results
@@ -51,6 +53,7 @@ supabase link --project-ref <ref>
 supabase db push                                   # apply migrations
 supabase functions deploy esp32-sync --no-verify-jwt
 supabase functions deploy vision-sync --no-verify-jwt
+supabase functions deploy vision-config --no-verify-jwt
 python scripts/gen_device_key.py esp32             # prints key + UPDATE for key_hash (also: vision)
 python supabase/tests/smoke_test.py                # needs SUPABASE_URL, ESP32_DEVICE_KEY, VISION_DEVICE_KEY
 python scripts/simulate_devices.py sim.json        # fake ESP32 + vision worker (same env vars); edit sim.json live
@@ -64,12 +67,13 @@ npx supabase@3.0.0 status                          # local URLs + demo keys;  np
 cd vision && python -m venv .venv && .venv\Scripts\activate
 pip install -r requirements-dev.txt                # enough for pytest (works now)
 pytest
-pip install -r requirements.txt                    # full worker (OpenCV, YOLO; downloads yolov8n.pt on first run)
-python calibrate.py [--source 0]                   # draw zones → zones.json (webcam/file for trying it)
+pip install -r requirements.txt                    # worker + app (OpenCV, ONNX model via OpenCV, esptool)
+pip install -r requirements-export.txt && python export_model.py   # once: creates yolov8n.onnx (needs PyTorch)
 python main.py --debug [--source 0] [--offline]    # run with preview window; --offline skips Supabase
-python app.py                                      # Windows setup app: camera, zones, relays, run (P10)
-python build_exe.py                                # → dist/ZoneControl (exe + zip); needs pip install pyinstaller and yolov8n.onnx
-# as a service (admin PowerShell, once): powershell -ExecutionPolicy Bypass -File vision\service\install_task.ps1
+python app.py                                      # Zone Control app: 1 Server · 2 Camera · 3 Zones · 4 Relays · 5 ESP32 · 6 Run
+python ../firmware/tools/build_generic.py          # generic ESP32 firmware (no keys) → vision/esp32/ (bundled in the exe)
+python build_exe.py                                # → dist/ZoneControl + ZoneControl.zip (needs pyinstaller, yolov8n.onnx, vision/esp32)
+ZoneControl.exe --esp32-info COM3 | --esp32-flash COM3   # support: result in logs\esp32.log
 
 # Firmware (pip install --user platformio; then `pio` = `python -m platformio`)
 cd firmware && copy include\secrets.example.h include\secrets.h   # then fill it in (device key, SETUP_AP_PASSWORD)
@@ -79,7 +83,8 @@ pio run -t upload && pio device monitor            # flash + serial log (needs t
 python %USERPROFILE%\.platformio\packages\tool-esptoolpy\esptool.py --chip esp32 merge_bin -o dist/zonecontrol-esp32-full.bin --flash_mode dio --flash_freq 40m --flash_size 4MB 0x1000 .pio/build/esp32dev/bootloader.bin 0x8000 .pio/build/esp32dev/partitions.bin 0xe000 %USERPROFILE%\.platformio\packages\framework-arduinoespressif32\tools\partitions\boot_app0.bin 0x10000 .pio/build/esp32dev/firmware.bin
 esptool.py --chip esp32 -p COMx -b 460800 write_flash 0x0 dist\zonecontrol-esp32-full.bin   # in ESP-IDF PowerShell
 # Wi-Fi: join "ZoneControl-Setup" (password SETUP_AP_PASSWORD) → http://192.168.4.1; hold BOOT 3 s to reopen. Steps: docs/testing/hardware-checklist.md
-pio test -e native                                 # pure-logic tests (26); on Windows needs MinGW gcc on PATH:
+pio run -e esp32generic                            # generic firmware for the app (never reads secrets.h)
+pio test -e native                                 # pure-logic tests (32); on Windows needs MinGW gcc on PATH:
 #   pio pkg install -g -t platformio/toolchain-gccmingw32  → add %USERPROFILE%\.platformio\packages\toolchain-gccmingw32\bin to PATH
 python tools/make_root_ca.py                       # regenerate include/root_ca.h (needs certifi + openssl)
 
@@ -161,8 +166,10 @@ Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the 
 
 ## Status
 
-- Repo: github.com/karanhunt/cctv-zone-automation (private).
-- Written and tested offline: Phase 1 (DB), Phase 2 (Edge Functions), the whole vision worker (Phases 5–6), the ESP32 firmware (P3.1–P3.2, Phase 4; builds, 19 native tests), and the Android app (P3.3–P3.4, Phase 7; `assembleDebug` builds, 54 JVM logic tests; tested on the emulator against a local stack). See the stage notes in the plan; most are `[~]` because their "Done when" needs the real project or hardware.
-- Supabase project "smart automation" (`beqglpaodicxntonjxmd`, Mumbai) is linked; migrations, seed and both Edge Functions are deployed (smoke test 11/11). Device keys are in gitignored `supabase/.env.project`, `vision/.env`, `firmware/include/secrets.h`.
-- Test user exists and is in `room_members`; RLS checked on the project (P1.2). Security checks that don't need hardware are done (P8.2, `docs/testing/security.md`).
-- Waiting on: camera RTSP URL (P0.3); relay trigger level (P0.2) and the board — see PRD §17.
+- Repo: github.com/karanhunt/cctv-zone-automation (private). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Supabase project "smart automation" (`beqglpaodicxntonjxmd`, Mumbai): migrations 0001–0007 and the three Edge Functions deployed; smoke test passes.
+- Everything is built and tested; most stages are `[~]` only because their "Done when" needs the real classroom (CCTV, mains wiring):
+  - Zone Control app + worker (Python): 140+ tests; packaged `ZoneControl.exe` flashes the real ESP32 and runs the worker with a webcam.
+  - ESP32 firmware 1.1.0: 32 native tests; settings over USB / setup page; tested on the board with one relay.
+  - Android app: 62 JVM tests; tested on the emulator against the live project.
+- Waiting on: the classroom CCTV stream (P0.3), relay board + mains install (P0.2, P8.3), phone tests by staff.

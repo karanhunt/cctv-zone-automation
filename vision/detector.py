@@ -115,4 +115,8 @@ def Detector(model_dir: Path | None = None, conf: float = DEFAULT_CONF):  # noqa
     for folder in (model_dir, HERE, bundle):
         if folder is not None and (folder / "yolov8n.onnx").exists():
             return OnnxDetector(folder / "yolov8n.onnx", conf)
-    return UltralyticsDetector(conf=conf)
+    try:
+        return UltralyticsDetector(conf=conf)
+    except ImportError:
+        raise SystemExit("yolov8n.onnx not found — create it once with: "
+                         "pip install -r requirements-export.txt && python export_model.py") from None

@@ -465,6 +465,12 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 ### [~] P12 Control devices while automation is on + steadier camera check (2026-11-23, PRD K11)
 > _Status 2026-11-23:_ Migration `0007` (`relays.override_on`, trigger clears overrides on mode change, `override_changed` events), `esp32-sync` target uses the override; app ON / OFF / Auto. Live: auto `10001000` → Fan 1 forced OFF `00001000` → +Fan 2 forced ON `01001000` → Auto `10001000`. Camera flapping "offline": shift-check failed when a person filled the webcam view → people are masked out, ≥ 15 matches, hold only after 2 failed checks (5 s apart). Tests: logic 24, DB all, vision 133, Android 62. **Left:** relay click with the ESP32 online; phone test.
 
+### [~] P13 Set up the ESP32 from the Windows app (2026-11-23)
+> _Status 2026-11-23:_ Firmware 1.1.0 keeps server URL, ESP32 key and setup password in NVS; USB settings commands (`info` / `set` / `reboot`, 6 native tests); `esp32generic` build has no keys. App step 5: find board, install firmware (parts at their offsets → Wi-Fi/keys survive updates), send Wi-Fi + server, read status. Tested: the packaged exe flashed the real board, settings survived the re-flash. **Left:** join a 2.4 GHz Wi-Fi from step 5 on site.
+
+### [~] P14 Final product polish (2026-11-23)
+> _Status 2026-11-23:_ Windows app: sidebar steps + live status bar (Server / Camera / ESP32 / Worker), Server step with all keys. Phone app: summary card, devices grouped by zone with ON / Auto / OFF, brand theme. Clean-up: `calibrate.py` and `vision/service/` removed (replaced by app steps 3 and 6), PyTorch only for the one-time ONNX export, `docs/ARCHITECTURE.md`. **Left:** staff test on phones, classroom install.
+
 ---
 
 ## Phase 9 — Evaluation & demo

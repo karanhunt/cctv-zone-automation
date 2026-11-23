@@ -1,6 +1,6 @@
 """P5.4 — Map detected people to zones A–D (PRD §7, FR-V4). Pure logic, no I/O.
 
-Zone polygons are normalised (0–1) and come from zones.json (written by calibrate.py).
+Zone polygons are normalised (0–1) and come from zones.json (drawn in the setup app, app.py step 3).
 A person's position is the bottom-centre of their bounding box. A point on a shared
 edge counts for the first zone in A, B, C, D order, so nobody is counted twice.
 Points outside every polygon are ignored.

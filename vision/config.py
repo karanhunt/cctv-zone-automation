@@ -50,7 +50,7 @@ def video_source(cli_source: str | None, cfg: Config) -> str | int:
 
 def load_zones(path: Path = ZONES_PATH) -> Zones:
     if not path.exists():
-        raise SystemExit(f"{path.name} not found — run: python calibrate.py")
+        raise SystemExit(f"{path.name} not found — draw the zones in the Zone Control app (step 3)")
     return parse_zones(json.loads(path.read_text(encoding="utf-8")))
 
 
