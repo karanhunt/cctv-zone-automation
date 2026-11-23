@@ -61,6 +61,21 @@ fun DashboardScreen(
         Modifier.verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(16.dp),
     ) {
+        // Summary at a glance
+        Card(
+            Modifier.fillMaxWidth(),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            ),
+        ) {
+            Row(Modifier.padding(16.dp).fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                SummaryNumber(state.zones.sumOf { it.personCount }.toString(), "people now")
+                SummaryNumber("${state.zones.count { it.occupied }}/${state.zones.size}", "zones occupied")
+                SummaryNumber("${state.relays.count { it.actualOn }}/${state.relays.size}", "appliances ON")
+            }
+        }
+
         // Device status (online = seen within 15 s)
         Card(Modifier.fillMaxWidth()) {
             FlowRow(
@@ -181,6 +196,14 @@ private fun ZoneTile(key: String, zone: Zone?, stale: Boolean, modifier: Modifie
                 style = MaterialTheme.typography.bodySmall,
             )
         }
+    }
+}
+
+@Composable
+private fun SummaryNumber(value: String, label: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(value, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold)
+        Text(label, style = MaterialTheme.typography.labelMedium)
     }
 }
 
