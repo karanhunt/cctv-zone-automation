@@ -27,8 +27,15 @@ def main() -> int:
     if not onnx.exists():
         print("yolov8n.onnx missing — export it first (see detector.py)", file=sys.stderr)
         return 1
+    fw = HERE / "esp32"
+    if not (fw / "firmware.bin").exists():
+        print("vision/esp32 missing — run: python firmware/tools/build_generic.py", file=sys.stderr)
+        return 1
+    sep = ";" if sys.platform == "win32" else ":"
     args = ["app.py", "--name", "ZoneControl", "--noconfirm", "--clean", "--windowed",
-            "--add-data", f"{onnx}{';' if sys.platform == 'win32' else ':'}.",
+            "--add-data", f"{onnx}{sep}.",
+            "--add-data", f"{fw}{sep}esp32",  # generic ESP32 firmware (no keys inside)
+            "--collect-submodules", "esptool", "--collect-data", "esptool",  # flasher + its stub files
             "--hidden-import", "main", "--hidden-import", "dotenv",
             "--distpath", str(HERE / "dist"), "--workpath", str(HERE / "build"), "--specpath", str(HERE / "build")]
     for m in EXCLUDE:
@@ -37,11 +44,13 @@ def main() -> int:
     out = HERE / "dist" / "ZoneControl"
     (out / "README.txt").write_text(
         "Zone Control — setup app for the classroom PC\r\n\r\n"
-        "1. Double-click ZoneControl.exe.\r\n"
-        "2. Tab 1: connect the CCTV recorder (or webcam) and save it.\r\n"
-        "3. Tab 2: take a snapshot, draw the zones on the floor, Save zones.\r\n"
-        "4. Tab 3: enter the project URL + vision device key, set which relay belongs to which zone, Save.\r\n"
-        "5. Tab 4: Open live view to check, then Run in background and tick 'Start automatically'.\r\n\r\n"
+        "Double-click ZoneControl.exe and follow the steps on the left:\r\n"
+        "1 Server - project URL, vision device key, ESP32 device key (once).\r\n"
+        "2 Camera - CCTV recorder, IP camera or webcam; Save.\r\n"
+        "3 Zones  - snapshot, draw the zones on the floor, Save zones.\r\n"
+        "4 Relays - which relay (IN1-IN8) belongs to which zone; Save to server.\r\n"
+        "5 ESP32  - plug the board in by USB: Install firmware, then send Wi-Fi + settings.\r\n"
+        "6 Run    - Open live view to check, then Run in background + Start automatically.\r\n\r\n"
         "Settings are stored next to the .exe (.env, zones.json, zones_ref.npz, logs\). Keep this folder private.\r\n",
         encoding="utf-8")
     shutil.make_archive(str(HERE / "dist" / "ZoneControl"), "zip", out)

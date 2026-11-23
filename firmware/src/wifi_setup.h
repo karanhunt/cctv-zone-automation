@@ -28,6 +28,9 @@ bool wifiCredsGet(WifiCreds* out);
 // differs from the saved one. The cloud task alternates between the two when one fails.
 bool wifiFallbackGet(WifiCreds* out);
 
+// Saves a Wi-Fi network (from the Windows app over USB, P13). False if invalid or not saved.
+bool wifiCredsSave(const char* ssid, const char* pass);
+
 // Increments whenever Wi-Fi is saved or forgotten, so the cloud task can reconnect.
 uint32_t wifiCredsVersion();
 

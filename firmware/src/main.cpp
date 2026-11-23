@@ -11,6 +11,7 @@
 
 #include "cloud.h"
 #include "config.h"
+#include "device_config.h"
 #include "relays.h"
 #include "sensors.h"
 #include "state.h"
@@ -61,6 +62,7 @@ void setup() {
   esp_task_wdt_init(WATCHDOG_TIMEOUT_S, true);  // reboot if the loop or sync task hangs
   esp_task_wdt_add(NULL);
 
+  deviceConfigBegin();  // server URL, device key, setup password from NVS (P13)
   wifiSetupBegin();  // loads saved Wi-Fi; opens the setup page if needed (P4.7)
   cloudBegin();
 }

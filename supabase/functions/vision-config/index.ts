@@ -50,7 +50,17 @@ Deno.serve(async (req) => {
         );
       }
     }
-    return json({ relays: wanted ? await read() : current });
+    // Status for the setup app's top bar: seconds since each device last checked in.
+    const devRes = await db.from("devices").select("kind, last_seen_at").eq("room_id", room);
+    const devs = check(devRes, "read devices") as { kind: string; last_seen_at: string | null }[];
+    const age = (kind: string) => {
+      const t = devs.find((d) => d.kind === kind)?.last_seen_at;
+      return t ? Math.max(0, Math.round((Date.now() - Date.parse(t)) / 1000)) : null;
+    };
+    return json({
+      relays: wanted ? await read() : current,
+      status: { esp32_seen_s: age("esp32"), vision_seen_s: age("vision") },
+    });
   } catch (err) {
     return errorResponse(err);
   }

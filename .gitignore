@@ -28,6 +28,7 @@ vision/app_settings.json
 # packaged Windows app (build_exe.py)
 vision/build/
 vision/dist/
+vision/esp32/
 
 # PlatformIO / firmware
 firmware/.pio/

@@ -2,7 +2,7 @@
 #pragma once
 #include <stdint.h>
 
-#define FIRMWARE_VERSION "1.0.0"
+#define FIRMWARE_VERSION "1.1.0"
 
 // ---- Relays (channel 1..8 → index 0..7). Ch 1–4 fans (zones A–D), 5–8 lights (A–D).
 static const uint8_t RELAY_PINS[8] = {18, 19, 21, 22, 23, 25, 26, 27};

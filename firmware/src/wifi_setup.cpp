@@ -13,18 +13,17 @@
 #include "config.h"
 #include "state.h"
 
-#if __has_include("secrets.h")
+#include "device_config.h"
+
+// Developer builds may have a fallback network in secrets.h; the generic build never does.
+#if __has_include("secrets.h") && !defined(ZC_GENERIC)
 #include "secrets.h"
-#endif
-#ifndef SETUP_AP_PASSWORD
-#error "Add #define SETUP_AP_PASSWORD \"...\" (8-63 characters) to include/secrets.h — see secrets.example.h."
 #endif
 #ifndef WIFI_SSID
 #define WIFI_SSID ""
 #define WIFI_PASSWORD ""
 #endif
 
-static_assert(sizeof(SETUP_AP_PASSWORD) >= 9, "SETUP_AP_PASSWORD must be at least 8 characters (WPA2)");
 
 static portMUX_TYPE s_mux = portMUX_INITIALIZER_UNLOCKED;
 static WifiCreds s_creds;
@@ -117,6 +116,11 @@ bool wifiCredsGet(WifiCreds* out) {
 }
 
 uint32_t wifiCredsVersion() { return s_version; }
+
+bool wifiCredsSave(const char* ssid, const char* pass) {
+  if (!core::wifiSsidValid(ssid) || !core::wifiPasswordValid(pass)) return false;
+  return saveCreds(ssid, pass);
+}
 bool wifiSetupActive() { return s_active; }
 
 // ---------- page ----------
@@ -179,7 +183,7 @@ static String statusCard() {
   if (everOk && core::elapsed(millis(), lastOk) < OFFLINE_AFTER_MS) {
     h += "<span class=ok>syncing</span> &middot; last OK " + String(core::elapsed(millis(), lastOk) / 1000) + " s ago";
   } else if (code == 401) {
-    h += "<span class=bad>device key rejected (401)</span> &middot; check ESP32_DEVICE_KEY in secrets.h";
+    h += "<span class=bad>device key rejected (401)</span> &middot; set the ESP32 key in the Zone Control app (tab ESP32)";
   } else if (code == 0) {
     h += "<span class=bad>not synced yet</span>";
   } else {
@@ -299,7 +303,7 @@ static void startPortal(const char* why) {
   // Constant reconnect attempts make the access point hop channels and drop the phone;
   // the cloud task still retries every WIFI_RETRY_MS and right after a save.
   WiFi.setAutoReconnect(false);
-  WiFi.softAP(SETUP_AP_SSID, SETUP_AP_PASSWORD);
+  WiFi.softAP(SETUP_AP_SSID, deviceConfigGet().ap_pass);
   s_dns.start(53, "*", WiFi.softAPIP());
   s_server.begin();
   WiFi.scanNetworks(true);
@@ -344,6 +348,7 @@ static void setupTask(void*) {
         stopPortal();
       }
     }
+    serialConfigPoll();  // settings from the Windows app over USB (P13)
     vTaskDelay(pdMS_TO_TICKS(10));
   }
 }

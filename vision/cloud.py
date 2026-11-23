@@ -124,7 +124,7 @@ class VisionConfigClient:
         self._session = session
         self._timeout = timeout_s
 
-    def _call(self, body: dict[str, object]) -> list[dict[str, object]]:
+    def _call(self, body: dict[str, object]) -> dict[str, Any]:
         """Raises RuntimeError with a message for the user on any failure."""
         try:
             resp = self._session.post(self._url, json=body, headers=self._headers, timeout=self._timeout)
@@ -142,10 +142,14 @@ class VisionConfigClient:
         relays = data.get("relays") if isinstance(data, dict) else None
         if not isinstance(relays, list):
             raise RuntimeError("unexpected answer from the server")
-        return relays
+        return data
 
     def get(self) -> list[dict[str, object]]:
+        return self._call({})["relays"]
+
+    def overview(self) -> dict[str, Any]:
+        """Relays plus status: seconds since the ESP32 / vision worker last checked in."""
         return self._call({})
 
     def set(self, relays: Sequence[Mapping[str, object]]) -> list[dict[str, object]]:
-        return self._call({"relays": [dict(r) for r in relays]})
+        return self._call({"relays": [dict(r) for r in relays]})["relays"]

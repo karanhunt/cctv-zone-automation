@@ -4,6 +4,7 @@ ultralytics>=8.3
 numpy>=2.0
 requests>=2.32
 python-dotenv>=1.0
+esptool>=5.0       # setup app: install the ESP32 firmware (includes pyserial)
 
 # Tests
 pytest>=8.0

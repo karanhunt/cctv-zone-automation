@@ -12,15 +12,8 @@
 #include "config.h"
 #include "root_ca.h"
 #include "state.h"
+#include "device_config.h"
 #include "wifi_setup.h"
-
-#if __has_include("secrets.h")
-#include "secrets.h"
-#else
-#error "Missing include/secrets.h — copy include/secrets.example.h to include/secrets.h and fill it in."
-#endif
-
-static const char* kUrl = SUPABASE_URL "/functions/v1/esp32-sync";
 
 static WiFiClientSecure tls;
 static uint32_t wifiDownSince = 0;
@@ -126,6 +119,14 @@ static void syncOnce() {
   portEXIT_CRITICAL(&g_mux);
   r.rssi = WiFi.RSSI();
 
+  DeviceConfig cfg = deviceConfigGet();  // set from the Windows app (P13); may change any time
+  if (!cfg.url[0] || !cfg.key[0]) {
+    lastHttpCode = -100;  // not configured yet
+    return;
+  }
+  static char url[160];
+  snprintf(url, sizeof(url), "%s/functions/v1/esp32-sync", cfg.url);
+
   static char body[512];
   size_t len = protocol::buildRequest(r, body, sizeof(body));
   if (len == 0) {
@@ -137,12 +138,12 @@ static void syncOnce() {
   http.setReuse(true);  // keep the TLS session between polls
   http.setTimeout(HTTP_TIMEOUT_MS);
   http.setConnectTimeout(HTTP_TIMEOUT_MS);
-  if (!http.begin(tls, kUrl)) {
+  if (!http.begin(tls, url)) {
     Serial.println("[sync] begin failed");
     return;
   }
   http.addHeader("content-type", "application/json");
-  http.addHeader("x-device-key", ESP32_DEVICE_KEY);
+  http.addHeader("x-device-key", cfg.key);
   int code = http.POST((uint8_t*)body, len);
   lastHttpCode = code;
   if (code != 200) {
