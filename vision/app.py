@@ -312,6 +312,9 @@ class App(tk.Tk):
                           ("Test: find people now", self._test_detect),
                           ("Save zones", self._save_zones)):
             ttk.Button(side, text=text, command=cmd, style="Big.TButton").pack(fill="x", pady=3)
+        self.keep_aligned = tk.BooleanVar(value=ZONES_REF_PATH.exists() or not ZONES_PATH.exists())
+        ttk.Checkbutton(side, variable=self.keep_aligned, command=self._toggle_alignment,
+                        text="Keep zones in place if the camera\nis nudged (fixed CCTV). Turn off for\na webcam that gets moved.").pack(anchor="w", pady=(8, 0))
         self.zone_info = tk.StringVar()
         ttk.Label(side, textvariable=self.zone_info, wraplength=260, justify="left").pack(anchor="w", pady=8)
 
@@ -417,6 +420,13 @@ class App(tk.Tk):
         n = {k: len(v) for k, v in self.model.zones.items()}
         self.zone_info.set("Corners: " + ", ".join(f"{k} {v}" for k, v in n.items()))
 
+    def _toggle_alignment(self) -> None:
+        if not self.keep_aligned.get():
+            ZONES_REF_PATH.unlink(missing_ok=True)
+            self.status.set("Shift correction off. Restart the worker (tab 4) to apply.")
+        else:
+            self.status.set("Shift correction will be on after you press 'Save zones'.")
+
     def _test_detect(self) -> None:
         if self.snapshot is None:
             messagebox.showinfo(APP_TITLE, "Take a snapshot first.")
@@ -464,8 +474,11 @@ class App(tk.Tk):
         from zones import parse_zones
 
         save_zones(parse_zones(self.model.to_json()))
-        ref = features(self.snapshot)
-        if ref is not None:
+        ref = features(self.snapshot, self._people) if self.keep_aligned.get() else None  # people masked out
+        if not self.keep_aligned.get():
+            ZONES_REF_PATH.unlink(missing_ok=True)
+            note = "Shift correction is off."
+        elif ref is not None:
             ref.save(ZONES_REF_PATH)
             note = "Shift correction is on (reference features saved, no picture)."
         else:
