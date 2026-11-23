@@ -208,3 +208,24 @@ test("snapshot: erased after 10 minutes", () => {
   assert.equal(snapshotExpired("2026-11-23T09:55:00Z", now), false);
   assert.equal(snapshotExpired("2026-11-23T09:49:59Z", now), true);
 });
+
+// ---------- P12 / K11: override while automation is on ----------
+
+test("target: an override wins over auto_on while automation is on", () => {
+  const rows = relays(AUTO, REMOTE).map((r, i) => ({ ...r, override_on: i === 0 ? false : i === 1 ? true : null }));
+  const t = computeTarget(true, rows);
+  assert.equal(t[0], false);  // auto says ON, forced OFF
+  assert.equal(t[1], true);   // auto says OFF, forced ON
+  assert.deepEqual(t.slice(2), AUTO.slice(2));
+});
+
+test("target: overrides are ignored when automation is off", () => {
+  const rows = relays(AUTO, REMOTE).map((r) => ({ ...r, override_on: true }));
+  assert.deepEqual(computeTarget(false, rows), REMOTE);
+});
+
+test("actual source: an override counts as remote, wall switch still wins", () => {
+  assert.equal(actualSource(false, true, true), "remote");
+  assert.equal(actualSource(true, true, true), "manual");
+  assert.equal(actualSource(false, true, false), "auto");
+});

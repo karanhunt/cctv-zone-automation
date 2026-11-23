@@ -101,6 +101,7 @@ Everything is **state, not commands**. Nobody sends "toggle". Re-sending the sam
 | K8 | Turning automation OFF copies current `auto_on` into `remote_on`. | Switching modes never causes a sudden physical change. |
 | K9 | ~~Fixed mapping~~ → **changed 2026-11-22:** zones (any shape, A–D, may be unused) are drawn and each relay is assigned a zone (or none), name and kind in the Windows setup app (`vision/app.py`), stored in `relays` via `vision-config`. The §7 table is the default. Small camera shifts are corrected (ORB features, no image saved); a big move holds state and reports "Camera moved". | Real classrooms differ; re-calibration without code changes. |
 | K10 | **Camera snapshot on request (decided 2026-11-23).** A room member taps *Show camera*; the PC worker sends one 640 px JPEG with zones, boxes and counts drawn on it (≤ 300 kB) with its next sync. Stored in `snapshots` (one row per room, RLS: members read; requests only via `request_snapshot()`), replaced by the next one and erased 10 minutes after it was taken. No video stream, no history. | Staff can verify the zones from the phone without streaming classroom video (minors) to the internet. |
+| K11 | **Remote control while automation is ON (decided 2026-11-23, replaces FR-A4's restriction).** Each relay has `override_on` (NULL = follow automation, true/false = forced from the app). target = automation ? coalesce(override_on, auto_on) : remote_on. The app shows ON / OFF / Auto. Toggling automation clears all overrides; turning it off copies what each relay was following into remote_on (rule 6 still holds). Wall switch still wins. | Staff need to switch a single device without giving up automation for the whole room. |
 
 ## 7. Zones and relay mapping
 
@@ -229,7 +230,7 @@ Validation: `temp_off_c < temp_on_c`, `co2_off_ppm < co2_on_ppm`, `light_on_belo
 | FR-A1 | Email/password login, session persists, logout. |
 | FR-A2 | **Dashboard**: device status (ESP32, camera worker online/offline), automation switch, 4-zone grid (occupied + person count), latest temperature/CO₂/light. |
 | FR-A3 | **Appliances**: 8 cards showing name, requested state, actual state, and source (manual/auto/remote). Shows "pending" if requested ≠ actual for > 5 s. |
-| FR-A4 | Remote ON/OFF buttons are enabled only when automation is off (otherwise show "Automation is on"). Wall-switch-forced relays show "Manual ON". |
+| FR-A4 | Remote ON/OFF buttons always work: with automation off they set `remote_on`; with automation on they force that relay (K11) and an *Auto* button hands it back. Wall-switch-forced relays show "Manual ON". |
 | FR-A5 | **Settings**: edit thresholds and delays (§8.5) with validation. |
 | FR-A6 | **History**: event log list + 24 h sensor chart. |
 | FR-A7 | Live updates via Realtime; device status refreshed every 10 s; "No connection" banner when offline. |

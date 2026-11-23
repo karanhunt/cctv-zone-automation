@@ -31,7 +31,7 @@ Deno.serve(async (req) => {
     // 2. Current state.
     const [settingsRes, relaysRes] = await Promise.all([
       db.from("room_settings").select("automation_enabled").eq("room_id", room).single(),
-      db.from("relays").select("channel, name, remote_on, auto_on, manual_on, actual_on")
+      db.from("relays").select("channel, name, remote_on, auto_on, override_on, manual_on, actual_on")
         .eq("room_id", room).order("channel"),
     ]);
     const automation = (check(settingsRes, "read settings") as { automation_enabled: boolean })
@@ -58,7 +58,7 @@ Deno.serve(async (req) => {
           room_id: room,
           kind: actual ? "relay_on" : "relay_off",
           channel: r.channel,
-          source: actualSource(manual, automation),
+          source: actualSource(manual, automation, r.override_on != null),
           details: { name: r.name, manual, target: target[i] },
         });
       }

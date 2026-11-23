@@ -6,7 +6,7 @@ keypoint positions + descriptors (numbers only — no picture is saved, rule 8) 
 
 - small shift / rotation  → the zone polygons are moved with the estimated transform;
 - a picture too dark/blank to judge (night, lights off) is skipped, not counted;
-- a check fails → `holding`: the worker stops updating occupancy at once (rule 5) and
+- HOLD_AFTER_FAILS failed checks in a row → `holding`: the worker stops updating occupancy at once (rule 5) and
   re-checks every RECHECK_S;
 - FAILS_BEFORE_MOVED failures in a row → `moved`: reported as camera_ok=false,
   camera_moved=true, and the apps say "Camera moved — re-mark zones".
@@ -25,14 +25,16 @@ from zones import Point, Zones
 
 WORK_WIDTH = 640           # features are computed on a frame resized to this width
 N_FEATURES = 1500
-MIN_INLIERS = 25           # fewer → can't trust the estimate
+MIN_FEATURES = 25          # fewer keypoints in a frame → too dark/blank to judge
+MIN_INLIERS = 15           # fewer matching points → can't trust the estimate
 RATIO = 0.75               # Lowe ratio test
 MAX_SHIFT = 0.25           # beyond 25 % of the frame width/height → "moved"
 MAX_ROTATION_DEG = 15.0
 MAX_SCALE_CHANGE = 0.20    # zoom in/out beyond ±20 % → "moved"
 FAILS_BEFORE_MOVED = 3     # consecutive bad checks before reporting "moved"
 CHECK_EVERY_S = 60.0
-RECHECK_S = 10.0           # while a check has failed, look again sooner
+RECHECK_S = 5.0            # after a failed check, look again sooner
+HOLD_AFTER_FAILS = 2       # one bad moment (someone in front of the lens) is not enough to hold
 
 # 2×3 affine matrix in *normalised* coordinates: [x', y'] = A @ [x, y, 1]
 Affine = tuple[tuple[float, float, float], tuple[float, float, float]]
@@ -109,26 +111,42 @@ def _gray_small(image: Any) -> tuple[Any, int, int]:
     return gray, gray.shape[1], gray.shape[0]
 
 
-def features(image: Any) -> Reference | None:
-    """ORB features of a frame (normalised positions). None if the frame has too little texture."""
+def _mask(gray: Any, people: Any, src_w: int, src_h: int) -> Any:
+    """255 everywhere except over detected people (they move; the room doesn't)."""
+    import numpy as np
+
+    if not people:
+        return None
+    h, w = gray.shape[:2]
+    m = np.full((h, w), 255, dtype=np.uint8)
+    for p in people:
+        x1, x2 = int(p["x1"] * w / src_w), int(p["x2"] * w / src_w)
+        y1, y2 = int(p["y1"] * h / src_h), int(p["y2"] * h / src_h)
+        m[max(0, y1):max(0, y2), max(0, x1):max(0, x2)] = 0
+    return m
+
+
+def features(image: Any, people: Any = ()) -> Reference | None:
+    """ORB features of a frame (normalised positions), ignoring areas covered by `people`
+    (pixel boxes). None if the frame has too little texture to judge."""
     import cv2
     import numpy as np
 
     gray, w, h = _gray_small(image)
     orb = cv2.ORB_create(nfeatures=N_FEATURES)
-    kps, des = orb.detectAndCompute(gray, None)
-    if des is None or len(kps) < MIN_INLIERS:
+    kps, des = orb.detectAndCompute(gray, _mask(gray, people, image.shape[1], image.shape[0]))
+    if des is None or len(kps) < MIN_FEATURES:
         return None
     pts = np.array([(k.pt[0] / w, k.pt[1] / h) for k in kps], dtype=np.float32)
     return Reference(pts, des)
 
 
-def estimate(ref: Reference, image: Any) -> tuple[Affine | None, int]:
+def estimate(ref: Reference, image: Any, people: Any = ()) -> tuple[Affine | None, int]:
     """Transform from the reference frame to `image` (normalised), and the inlier count."""
     import cv2
     import numpy as np
 
-    cur = features(image)
+    cur = features(image, people)
     if cur is None:
         return None, -1  # too dark / blank to judge (night, lights off, covered): not a failure
     matcher = cv2.BFMatcher(cv2.NORM_HAMMING)
@@ -168,18 +186,19 @@ class ZoneAligner:
 
     @property
     def holding(self) -> bool:
-        """The last check failed: don't trust the zones until a check succeeds."""
-        return self.fails > 0
+        """Checks failed repeatedly: don't trust the zones until a check succeeds."""
+        return self.fails >= HOLD_AFTER_FAILS
 
     def due(self, now: float) -> bool:
         every = RECHECK_S if self.fails else CHECK_EVERY_S
         return self.enabled and (self.last_check is None or now - self.last_check >= every)
 
-    def check(self, image: Any, now: float, estimator=None) -> None:
+    def check(self, image: Any, now: float, estimator=None, people: Any = ()) -> None:
         self.last_check = now
         if self.ref is None:
             return
-        m, n = (estimator or self.estimator)(self.ref, image)
+        est = estimator or self.estimator
+        m, n = est(self.ref, image, people) if est is estimate else est(self.ref, image)
         self.last_inliers = n
         if n < 0:
             return  # can't tell from this picture; keep the current state

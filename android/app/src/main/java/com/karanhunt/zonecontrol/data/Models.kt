@@ -20,6 +20,8 @@ data class Relay(
     @SerialName("zone_key") val zoneKey: String? = null,
     @SerialName("remote_on") val remoteOn: Boolean,
     @SerialName("auto_on") val autoOn: Boolean,
+    /** K11: forced ON/OFF from the app while automation is on; null = follow automation. */
+    @SerialName("override_on") val overrideOn: Boolean? = null,
     @SerialName("manual_on") val manualOn: Boolean,
     @SerialName("actual_on") val actualOn: Boolean,
     @SerialName("updated_at") val updatedAt: String,

@@ -47,15 +47,18 @@ fun isOnline(lastSeenAt: String?, now: Instant): Boolean {
 
 // ---------- relays (PRD §8.1) ----------
 
-fun target(r: Relay, automationEnabled: Boolean): Boolean = if (automationEnabled) r.autoOn else r.remoteOn
+/** K11: while automation is on, an app override wins over the camera's decision. */
+fun target(r: Relay, automationEnabled: Boolean): Boolean =
+    if (automationEnabled) r.overrideOn ?: r.autoOn else r.remoteOn
 
 /** What the relay should be: wall switch ON wins, else target. */
 fun requested(r: Relay, automationEnabled: Boolean): Boolean = r.manualOn || target(r, automationEnabled)
 
-enum class Source(val label: String) { MANUAL("Manual ON"), AUTO("Auto"), REMOTE("Remote") }
+enum class Source(val label: String) { MANUAL("Manual ON"), AUTO("Auto"), OVERRIDE("App override"), REMOTE("Remote") }
 
 fun source(r: Relay, automationEnabled: Boolean): Source = when {
     r.manualOn -> Source.MANUAL
+    automationEnabled && r.overrideOn != null -> Source.OVERRIDE
     automationEnabled -> Source.AUTO
     else -> Source.REMOTE
 }
@@ -68,7 +71,7 @@ fun isPending(r: Relay, automationEnabled: Boolean, now: Instant): Boolean {
 }
 
 /** FR-A4: remote buttons only work when automation is off. */
-fun canRemoteControl(settings: RoomSettings?): Boolean = settings != null && !settings.automationEnabled
+fun canRemoteControl(settings: RoomSettings?): Boolean = settings != null  // K11: also while automation is on
 
 // ---------- devices ----------
 
@@ -203,6 +206,11 @@ fun describeEvent(kind: String, channel: Int?, source: String?, details: JsonObj
         "relay_off" -> "$name switched OFF"
         "remote_changed" -> "$name requested ${if (flag("remote_on") == true) "ON" else "OFF"}" +
             if (source == "system") " (automation turned off)" else ""
+        "override_changed" -> when (flag("override_on")) {
+            true -> "$name forced ON from the app"
+            false -> "$name forced OFF from the app"
+            null -> "$name back to automatic" + if (source == "system") " (automation switched)" else ""
+        }
         "automation_toggled" -> "Automation turned ${if (flag("automation_enabled") == true) "ON" else "OFF"}"
         "settings_changed" -> "Settings changed: " + (details?.keys?.joinToString() ?: "")
         "mapping_changed" -> "Zone and relay assignment changed on the PC"

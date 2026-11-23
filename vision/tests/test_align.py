@@ -153,3 +153,14 @@ def test_real_blank_frame_returns_cannot_tell():
     ref = features(scene())
     grey = np.full((360, 640, 3), 128, dtype=np.uint8)
     assert estimate(ref, grey) == (None, -1)
+
+
+
+def test_people_are_masked_out_of_matching():
+    """A big 'person' pasted over half the frame must not break the match."""
+    ref = features(scene())
+    cur = scene(dx_px=6)
+    cur[:, :300] = 255 - cur[:, :300]          # half the picture changes (a person in front of the lens)
+    person = [{"x1": 0, "y1": 0, "x2": 300, "y2": 360}]
+    m, n = estimate(ref, cur, person)
+    assert m is not None and acceptable(m) and n >= 15

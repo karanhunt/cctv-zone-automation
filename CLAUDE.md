@@ -22,7 +22,7 @@ CCTV ──RTSP──▶ vision/ (Python on PC) ──vision-sync──▶ Supab
 ```
 
 Each relay row has `remote_on` (app), `auto_on` (Python), `manual_on` (wall switch), `actual_on` (ESP32 report).
-`target = automation_enabled ? auto_on : remote_on` (computed in `esp32-sync`), and the ESP32 sets **`relay = manual_on OR target`**.
+`target = automation_enabled ? coalesce(override_on, auto_on) : remote_on` (computed in `esp32-sync`; `override_on` = app override while automation is on, PRD K11), and the ESP32 sets **`relay = manual_on OR target`**.
 
 Zone mapping: default A → relays 1 (fan) + 5 (light), B → 2 + 6, C → 3 + 7, D → 4 + 8; editable per relay in the Windows setup app (P10, `vision-config`).
 

@@ -462,6 +462,9 @@ Setup: Python 3.11+, `python -m venv .venv`, `pip install -r requirements.txt`
 ### [~] P11 Camera snapshot in the app (added 2026-11-23, PRD K10)
 > _Status 2026-11-23:_ Migration `0006` (`snapshots`, `request_snapshot()`), `vision-sync` stores/erases it and returns `snapshot_requested`; worker `snapshot.py`; Android *Show camera* card + window. Tests: DB 9 new, logic 21, vision 131, Android 59. Live: request → worker (packaged exe + webcam) → 27 kB image within ~10 s. **Left:** tap it on the phone.
 
+### [~] P12 Control devices while automation is on + steadier camera check (2026-11-23, PRD K11)
+> _Status 2026-11-23:_ Migration `0007` (`relays.override_on`, trigger clears overrides on mode change, `override_changed` events), `esp32-sync` target uses the override; app ON / OFF / Auto. Live: auto `10001000` → Fan 1 forced OFF `00001000` → +Fan 2 forced ON `01001000` → Auto `10001000`. Camera flapping "offline": shift-check failed when a person filled the webcam view → people are masked out, ≥ 15 matches, hold only after 2 failed checks (5 s apart). Tests: logic 24, DB all, vision 133, Android 62. **Left:** relay click with the ESP32 online; phone test.
+
 ---
 
 ## Phase 9 — Evaluation & demo

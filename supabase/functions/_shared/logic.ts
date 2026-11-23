@@ -31,25 +31,31 @@ const bad = (message: string) => new ApiError(400, "INVALID_BODY", message);
 
 export interface RelayRow {
   channel: number;
+  /** K11: forced by an app user while automation is on; null/undefined = follow auto_on. */
+  override_on?: boolean | null;
   remote_on: boolean;
   auto_on: boolean;
   manual_on: boolean;
   actual_on: boolean;
 }
 
-/** target[i] = automation_enabled ? auto_on : remote_on, ordered by channel 1..8. */
+/** target[i] = automation_enabled ? (override_on ?? auto_on) : remote_on, ordered by channel 1..8. */
 export function computeTarget(automationEnabled: boolean, relays: RelayRow[]): boolean[] {
   const sorted = [...relays].sort((a, b) => a.channel - b.channel);
   if (sorted.length !== CHANNELS || sorted.some((r, i) => r.channel !== i + 1)) {
     throw new ApiError(500, "NOT_CONFIGURED", "room must have relays 1-8");
   }
-  return sorted.map((r) => (automationEnabled ? r.auto_on : r.remote_on));
+  return sorted.map((r) => (automationEnabled ? (r.override_on ?? r.auto_on) : r.remote_on));
 }
 
 /** Source of an actual relay change: the wall switch wins, else whoever drives target. */
-export function actualSource(manual: boolean, automationEnabled: boolean): "manual" | "auto" | "remote" {
+export function actualSource(
+  manual: boolean,
+  automationEnabled: boolean,
+  overridden = false,
+): "manual" | "auto" | "remote" {
   if (manual) return "manual";
-  return automationEnabled ? "auto" : "remote";
+  return automationEnabled && !overridden ? "auto" : "remote";
 }
 
 // ---------- validation helpers ----------

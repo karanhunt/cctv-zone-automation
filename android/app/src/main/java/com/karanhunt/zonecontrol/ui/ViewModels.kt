@@ -199,7 +199,8 @@ class RoomViewModel(private val repo: RoomRepository, online: Flow<Boolean>) : V
     fun setRemote(channel: Int, on: Boolean) {
         val s = _state.value
         val room = s.room ?: return
-        if (!canRemoteControl(s.settings)) return  // FR-A4
+        if (!canRemoteControl(s.settings)) return
+        if (s.settings?.automationEnabled == true) return setOverride(channel, on)  // K11
         val key = "relay-$channel"
         val before = s.relays.firstOrNull { it.channel == channel }?.remoteOn ?: return
         // Show the new state at once (slow hotspot networks made the buttons feel dead);
@@ -218,6 +219,33 @@ class RoomViewModel(private val repo: RoomRepository, online: Flow<Boolean>) : V
                 throw e
             } catch (e: Exception) {
                 show(before)
+                _state.update { it.copy(message = "Couldn't change relay $channel: ${friendly(e)}") }
+            } finally {
+                _state.update { it.copy(busy = it.busy - key) }
+            }
+        }
+    }
+
+    /** K11: force a relay while automation is on; null = give it back to the camera. */
+    fun setOverride(channel: Int, on: Boolean?) {
+        val s = _state.value
+        val room = s.room ?: return
+        val key = "relay-$channel"
+        val before = s.relays.firstOrNull { it.channel == channel } ?: return
+        fun show(v: Boolean?) = _state.update { st ->
+            st.copy(relays = st.relays.map {
+                if (it.channel == channel) it.copy(overrideOn = v, updatedAt = Instant.now().toString()) else it
+            })
+        }
+        viewModelScope.launch {
+            _state.update { it.copy(busy = it.busy + key) }
+            show(on)
+            try {
+                repo.setOverride(room.id, channel, on)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                show(before.overrideOn)
                 _state.update { it.copy(message = "Couldn't change relay $channel: ${friendly(e)}") }
             } finally {
                 _state.update { it.copy(busy = it.busy - key) }

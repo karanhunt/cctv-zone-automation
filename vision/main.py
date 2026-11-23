@@ -144,7 +144,7 @@ class Worker:
     def step(self, now: float) -> None:
         frame = self.camera.get_latest()
         if frame is not None and self.aligner.due(now):
-            self.aligner.check(frame.image, now)
+            self.aligner.check(frame.image, now, people=self.view.people)  # mask people out
             if self.aligner.moved:
                 log.warning("camera view no longer matches the zones (moved?); holding states")
         # A (possibly) moved camera is handled like an outage: hold occupancy and auto (rule 5).

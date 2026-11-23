@@ -123,5 +123,17 @@ ok("member reads own room snapshot", (await asUser(U1, `select image_jpeg from s
 ok("other user sees no snapshot", (await asUser(U2, `select * from snapshots`)).rows.length === 0);
 ok("image size limit", await db.query(`update snapshots set image_jpeg=repeat('a', 400001) where room_id='${ROOM}'`).then(() => false, () => true));
 
+// P12 / K11: override while automation is on
+await db.exec(`update room_settings set automation_enabled=true where room_id='${ROOM}'; update relays set auto_on=(channel=1), remote_on=false, override_on=null where room_id='${ROOM}';`);
+ok("member can set an override", await asUser(U1, `update relays set override_on=true where channel=3`).then(() => true, () => false));
+ok("override stored", (await count(`select count(*) n from relays where channel=3 and override_on`)) === 1);
+ok("override logged", (await count(`select count(*) n from event_logs where kind='override_changed' and channel=3 and source='app'`)) === 1);
+ok("other user cannot set an override", (await asUser(U2, `update relays set override_on=true where channel=4 returning 1`)).rows.length === 0);
+await asUser(U1, `update relays set override_on=false where channel=1`);
+await asUser(U1, `update room_settings set automation_enabled=false where room_id='${ROOM}'`);
+ok("automation off keeps the forced states (rule 6)", (await db.query(`select channel, remote_on from relays where room_id='${ROOM}' and channel in (1,3) order by channel`)).rows.map(r => r.remote_on).join() === "false,true");
+ok("automation toggle clears overrides", (await count(`select count(*) n from relays where room_id='${ROOM}' and override_on is not null`)) === 0);
+ok("clearing logged as system", (await count(`select count(*) n from event_logs where kind='override_changed' and source='system'`)) >= 2);
+
 console.log(fails ? `${fails} FAILED` : "ALL PASS");
 process.exit(fails ? 1 : 0);

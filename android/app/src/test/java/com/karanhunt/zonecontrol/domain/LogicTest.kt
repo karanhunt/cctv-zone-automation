@@ -171,9 +171,9 @@ class LogicTest {
 
     // ---------- canRemoteControl (FR-A4) ----------
 
-    @Test fun test_FR_A4_remote_buttons_only_when_automation_off() {
+    @Test fun test_K11_remote_control_also_while_automation_on() {
         assertTrue(canRemoteControl(settings(automation = false)))
-        assertFalse(canRemoteControl(settings(automation = true)))
+        assertTrue(canRemoteControl(settings(automation = true)))   // K11 replaces FR-A4's restriction
         assertFalse(canRemoteControl(null)) // not loaded yet
     }
 
@@ -476,6 +476,33 @@ class LogicTest {
         assertTrue(snapshotAnswers(asked, "2026-11-23T09:59:59+00:00"))   // clock skew allowed
         assertFalse(snapshotAnswers(asked, "2026-11-23T09:55:00+00:00"))  // an older picture
         assertFalse(snapshotAnswers(asked, null))
+    }
+
+    // ---------- P12 / K11: control while automation is on ----------
+
+    @Test fun test_K11_override_wins_over_auto_while_automation_on() {
+        val forcedOff = relay(auto = true).copy(overrideOn = false)
+        val forcedOn = relay(auto = false).copy(overrideOn = true)
+        assertFalse(target(forcedOff, automationEnabled = true))
+        assertTrue(target(forcedOn, automationEnabled = true))
+        assertEquals(Source.OVERRIDE, source(forcedOn, automationEnabled = true))
+        assertEquals("App override", Source.OVERRIDE.label)
+    }
+
+    @Test fun test_K11_override_ignored_when_automation_off_and_wall_switch_still_wins() {
+        val r = relay(remote = false, auto = true).copy(overrideOn = true)
+        assertFalse(target(r, automationEnabled = false))
+        assertEquals(Source.REMOTE, source(r, automationEnabled = false))
+        val wall = relay(manual = true).copy(overrideOn = false)
+        assertTrue(requested(wall, automationEnabled = true))
+        assertEquals(Source.MANUAL, source(wall, automationEnabled = true))
+    }
+
+    @Test fun describeEvent_override_changed() {
+        assertEquals("Fan A forced ON from the app",
+            describeEvent("override_changed", 1, "app", buildJsonObject { put("override_on", true); put("name", "Fan A") }))
+        assertEquals("Fan A back to automatic (automation switched)",
+            describeEvent("override_changed", 1, "system", buildJsonObject { put("override_on", JsonNull); put("name", "Fan A") }))
     }
 
     @Test fun sourceLabel_maps_every_db_source() {

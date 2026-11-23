@@ -185,7 +185,7 @@ def test_same_frame_is_not_processed_twice():
 
 # ---------- P10: assignment from the server, camera moved ----------
 
-from align import FAILS_BEFORE_MOVED, IDENTITY, Reference, ZoneAligner  # noqa: E402
+from align import FAILS_BEFORE_MOVED, IDENTITY, RECHECK_S, Reference, ZoneAligner  # noqa: E402
 
 
 def test_P10_assignment_from_server_drives_auto():
@@ -208,7 +208,7 @@ def test_P10_camera_moved_holds_and_reports_then_recovers():
     run(w, 0, 20)
     assert w.auto[0] is True and not w.camera_moved
     det.people = []                                  # room looks empty, but the camera moved
-    run(w, 20, 60 + 10 * (FAILS_BEFORE_MOVED - 1) + 5)  # fails at 60, 70, 80 s → moved
+    run(w, 20, 60 + RECHECK_S * (FAILS_BEFORE_MOVED - 1) + 3)  # fails at 60, 65, 70 s → moved
     assert w.camera_moved
     moved_calls = [c for c in cloud.calls if c.get("camera_moved")]
     assert moved_calls and all(c["camera_ok"] is False and c["zones"] is None for c in moved_calls)
@@ -217,16 +217,28 @@ def test_P10_camera_moved_holds_and_reports_then_recovers():
     assert not w.camera_moved
 
 
-def test_P10_one_failed_check_holds_at_once_without_reporting_moved():
+def test_P10_one_failed_check_does_not_hold_or_report_offline():
+    # Someone in front of the lens for a moment: one failed check must not flap "camera offline".
     results = [(IDENTITY, 200), (None, 2), (IDENTITY, 200)] + [(IDENTITY, 200)] * 50
     est = lambda ref, img: results.pop(0)  # noqa: E731
     cam, det, cloud = FakeCamera(), FakeDetector(), FakeCloud()
     w = Worker(cam, det, cloud, GRID, sync_interval_s=2.0, aligner=ZoneAligner(GRID, Reference(None, None), est))
     det.people = [PERSON_IN_A]
-    run(w, 0, 62)                         # check at 0 ok, at 60 fails → holding (sync at 61)
+    run(w, 0, 75)                         # check at 0 ok, at 60 fails, re-check at 65 ok
+    assert not w.aligner.holding and not w.camera_moved
+    assert all(c["camera_ok"] is True for c in cloud.calls)
+
+
+def test_P10_two_failed_checks_hold_without_reporting_moved():
+    results = [(IDENTITY, 200), (None, 2), (None, 2), (IDENTITY, 200)] + [(IDENTITY, 200)] * 50
+    est = lambda ref, img: results.pop(0)  # noqa: E731
+    cam, det, cloud = FakeCamera(), FakeDetector(), FakeCloud()
+    w = Worker(cam, det, cloud, GRID, sync_interval_s=2.0, aligner=ZoneAligner(GRID, Reference(None, None), est))
+    det.people = [PERSON_IN_A]
+    run(w, 0, 68)                         # fails at 60 and 65 → holding
     assert w.aligner.holding and not w.camera_moved
     assert cloud.calls[-1]["camera_ok"] is False and "camera_moved" not in cloud.calls[-1]
-    run(w, 62, 75)                        # re-check at 70 succeeds
+    run(w, 68, 80)                        # re-check at 70 succeeds
     assert not w.aligner.holding and cloud.calls[-1]["camera_ok"] is True
 
 

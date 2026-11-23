@@ -80,6 +80,18 @@ class RoomRepository(private val supabase: SupabaseClient) {
             limit(2000)
         }.decodeList()
 
+    /** K11: force a relay while automation is on (null = back to automatic). */
+    suspend fun setOverride(roomId: String, channel: Int, on: Boolean?) {
+        supabase.from("relays").update(buildJsonObject {
+            if (on == null) put("override_on", kotlinx.serialization.json.JsonNull) else put("override_on", on)
+        }) {
+            filter {
+                eq("room_id", roomId)
+                eq("channel", channel)
+            }
+        }
+    }
+
     suspend fun setRemote(roomId: String, channel: Int, on: Boolean) {
         supabase.from("relays").update({ set("remote_on", on) }) {
             filter {

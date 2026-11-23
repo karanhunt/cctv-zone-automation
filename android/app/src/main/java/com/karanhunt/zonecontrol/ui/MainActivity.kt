@@ -142,7 +142,7 @@ private fun MainScaffold(container: AppContainer, authVm: AuthViewModel, roomVm:
                 )
                 else -> when (Tab.entries[tab]) {
                     Tab.DASHBOARD -> DashboardScreen(state, roomVm::setAutomation, roomVm::requestSnapshot, roomVm::closeSnapshot)
-                    Tab.APPLIANCES -> AppliancesScreen(state, roomVm::setRemote)
+                    Tab.APPLIANCES -> AppliancesScreen(state, roomVm::setRemote) { ch -> roomVm.setOverride(ch, null) }
                     Tab.SETTINGS -> SettingsScreen(state, roomVm::saveSettings)
                     Tab.HISTORY -> {
                         val roomId = state.room!!.id

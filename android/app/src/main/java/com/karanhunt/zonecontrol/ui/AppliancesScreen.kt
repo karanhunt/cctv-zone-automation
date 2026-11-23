@@ -25,6 +25,7 @@ import com.karanhunt.zonecontrol.data.Relay
 import com.karanhunt.zonecontrol.domain.Source
 import com.karanhunt.zonecontrol.domain.canRemoteControl
 import com.karanhunt.zonecontrol.domain.isPending
+import com.karanhunt.zonecontrol.domain.target
 import com.karanhunt.zonecontrol.domain.zoneLabel
 import com.karanhunt.zonecontrol.domain.requested
 import com.karanhunt.zonecontrol.domain.source
@@ -32,7 +33,7 @@ import com.karanhunt.zonecontrol.ui.theme.StatusColors
 
 /** FR-A3, FR-A4: 8 cards with requested vs actual, source, pending, remote buttons. */
 @Composable
-fun AppliancesScreen(state: RoomUiState, onRemote: (Int, Boolean) -> Unit) {
+fun AppliancesScreen(state: RoomUiState, onRemote: (Int, Boolean) -> Unit, onAuto: (Int) -> Unit = {}) {
     val automation = state.settings?.automationEnabled == true
     val canControl = canRemoteControl(state.settings) && state.online
 
@@ -43,7 +44,8 @@ fun AppliancesScreen(state: RoomUiState, onRemote: (Int, Boolean) -> Unit) {
     LazyColumn(contentPadding = PaddingValues(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         item {
             Text(
-                if (automation) "Automation is on — turn it off on the Dashboard to control appliances from here."
+                if (automation) "Automation is on. ON / OFF forces a device; Auto gives it back to the camera. " +
+                    "Changing the automation switch ends all forced devices."
                 else "Remote control: changes are applied by the ESP32 within a few seconds.",
                 style = MaterialTheme.typography.bodyMedium,
             )
@@ -55,13 +57,17 @@ fun AppliancesScreen(state: RoomUiState, onRemote: (Int, Boolean) -> Unit) {
                 pending = isPending(r, automation, state.now),
                 canControl = canControl && "relay-${r.channel}" !in state.busy,
                 onRemote = { on -> onRemote(r.channel, on) },
+                onAuto = { onAuto(r.channel) },
             )
         }
     }
 }
 
 @Composable
-private fun ApplianceCard(relay: Relay, automation: Boolean, pending: Boolean, canControl: Boolean, onRemote: (Boolean) -> Unit) {
+private fun ApplianceCard(
+    relay: Relay, automation: Boolean, pending: Boolean, canControl: Boolean,
+    onRemote: (Boolean) -> Unit, onAuto: () -> Unit,
+) {
     val req = requested(relay, automation)
     val src = source(relay, automation)
     Card(Modifier.fillMaxWidth()) {
@@ -84,12 +90,16 @@ private fun ApplianceCard(relay: Relay, automation: Boolean, pending: Boolean, c
             if (src == Source.MANUAL) {
                 Text("Forced ON by the wall switch", style = MaterialTheme.typography.bodySmall)
             }
-            if (!automation) {
-                Spacer(Modifier.padding(4.dp))
-                Row {
-                    Button(onClick = { onRemote(true) }, enabled = canControl && !relay.remoteOn) { Text("ON") }
+            Spacer(Modifier.padding(4.dp))
+            val on = target(relay, automation)
+            val forced = automation && relay.overrideOn != null
+            Row {
+                Button(onClick = { onRemote(true) }, enabled = canControl && !(on && (forced || !automation))) { Text("ON") }
+                Spacer(Modifier.width(12.dp))
+                OutlinedButton(onClick = { onRemote(false) }, enabled = canControl && !(!on && (forced || !automation))) { Text("OFF") }
+                if (automation) {
                     Spacer(Modifier.width(12.dp))
-                    OutlinedButton(onClick = { onRemote(false) }, enabled = canControl && relay.remoteOn) { Text("OFF") }
+                    OutlinedButton(onClick = onAuto, enabled = canControl && forced) { Text("Auto") }
                 }
             }
         }
