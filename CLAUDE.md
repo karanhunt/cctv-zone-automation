@@ -166,7 +166,7 @@ Do **not** add without an explicit decision in the PRD: MQTT, WebSockets on the 
 
 ## Status
 
-- Repo: github.com/karanhunt/cctv-zone-automation (private). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
+- Repo: github.com/karanhunt/cctv-zone-automation (public, MIT License). Architecture: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 - Supabase project "smart automation" (`beqglpaodicxntonjxmd`, Mumbai): migrations 0001–0007 and the three Edge Functions deployed; smoke test passes.
 - Everything is built and tested; most stages are `[~]` only because their "Done when" needs the real classroom (CCTV, mains wiring):
   - Zone Control app + worker (Python): 140+ tests; packaged `ZoneControl.exe` flashes the real ESP32 and runs the worker with a webcam.

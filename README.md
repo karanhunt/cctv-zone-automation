@@ -63,3 +63,8 @@ Develop with LED / low-voltage loads only. Mains wiring is done or inspected by 
 ## Privacy
 
 Video never leaves the PC. Only per-zone people counts are uploaded, and frames are not saved to disk. The one exception: when a staff member taps **Show camera**, one small picture (640 px, zones drawn) is uploaded; only the latest is kept and it is erased after 10 minutes (PRD K10).
+
+## License
+
+Open source under the [MIT License](LICENSE). Contributions welcome — see [CONTRIBUTING.md](CONTRIBUTING.md).
+You need your own Supabase project and device keys; none are included in this repository.
